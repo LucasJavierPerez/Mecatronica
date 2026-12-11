@@ -8,7 +8,7 @@ tiempo que actúan los sensores y los cilindros.
 
 ## Abrir la página
 
-Abrí `docs/index.html` en el navegador (funciona sin conexión), o la versión publicada en GitHub Pages.
+Abrí `docs/index.html` en el navegador (funciona sin conexión), o la versión publicada en GitHub Pages (una vez publicada): https://lucasjavierperez.github.io/Mecatronica/
 
 ## Compilar
 
