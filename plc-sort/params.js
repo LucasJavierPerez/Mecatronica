@@ -8,6 +8,9 @@ const deepFreeze = (o) => {
 
 export const P = deepFreeze({
   part: { d: 40, h: 25 },
+  paddleWidth: 30, // diverter paddle width along the belt (mm)
+  beltWidth: 60, // lateral push distance across the belt (mm)
+  fallMs: 300, // time a pushed part takes to drop into its chute
   belt: { length: 350, speed: 100 }, // speed in mm/s
   identX: 60,
   div1X: 200,

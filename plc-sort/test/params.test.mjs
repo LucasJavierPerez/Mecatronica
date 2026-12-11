@@ -34,3 +34,7 @@ test('I/O table is well formed', () => {
   assert.equal(ADDR.BELT, 'Q0.0');
   assert.equal(ADDR.LAMP_FULL, 'Q1.0');
 });
+
+test('plant geometry numbers live in P', () => {
+  assert.ok(P.paddleWidth > 0 && P.beltWidth > 0 && P.fallMs > 0);
+});
