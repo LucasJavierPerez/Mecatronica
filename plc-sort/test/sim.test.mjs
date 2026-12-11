@@ -198,3 +198,32 @@ test('frames carry part fallT so a replayed fall animates, plus buttons and faul
   assert.equal(frames[3].buttons.start, true);
   assert.equal(frames[frames.length - 1].faults.d2Blocked, true);
 });
+
+for (const [kind, chute] of [['metal', 1], ['red', 2]]) {
+  test(`E-stop at every scan of the ${kind} diverter stroke: after release, RESET, START it still lands in chute ${chute}`, () => {
+    // Find the scan where the extend command is set, from a reference run.
+    const cmd = kind === 'metal' ? MEM.M_D1_CMD : MEM.M_D2_CMD;
+    const ref = started([kind]);
+    let setAt = -1;
+    for (let n = 0; n < 3000 && setAt < 0; n++) {
+      stepScan(ref);
+      if (ref.plc.M[cmd]) setAt = n;
+    }
+    assert.ok(setAt > 0, 'command was set');
+    for (let off = 0; off <= 25; off++) {
+      const sim = started([kind]);
+      for (let n = 0; n < setAt + off; n++) stepScan(sim);
+      apply(sim, { type: 'press', button: 'estop' });
+      runMs(sim, 500);
+      apply(sim, { type: 'release', button: 'estop' });
+      runMs(sim, 100);
+      tap(sim, 'reset');
+      tap(sim, 'start');
+      runMs(sim, 15000);
+      assert.deepEqual(sim.plant.chutes.map((_, i) => kindsIn(sim, i + 1).length),
+        [0, 1, 2].map((i) => (i + 1 === chute ? 1 : 0)), `offset ${off} scans`);
+      assert.deepEqual(kindsIn(sim, chute), [kind], `offset ${off} scans`);
+      assert.ok(!sim.plc.M[MEM.M_FAULT], `no fault, offset ${off}`);
+    }
+  });
+}

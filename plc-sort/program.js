@@ -16,6 +16,8 @@ export const MEM = Object.freeze({
   M_FULL: 'M0.2',
   M_ESTOP: 'M0.3',
   M_ENC: 'M0.4', // one-scan pulse: "encoder edge happened in this scan"
+  M_D1_CMD: 'M0.5', // pending extend order, diverter 1
+  M_D2_CMD: 'M0.6', // pending extend order, diverter 2
   EDGE_ENC: 'M1.0',
   EDGE_IDENT: 'M1.1',
   EDGE_C1: 'M1.2',
@@ -30,6 +32,8 @@ export const MEM_DESC = Object.freeze({
   [MEM.M_FULL]: 'Alguna rampa llena',
   [MEM.M_ESTOP]: 'Emergencia enclavada',
   [MEM.M_ENC]: 'Pulso de un scan: flanco del encoder',
+  [MEM.M_D1_CMD]: 'Orden pendiente de extender el desviador 1',
+  [MEM.M_D2_CMD]: 'Orden pendiente de extender el desviador 2',
   [MEM.EDGE_ENC]: 'Memoria de flanco del encoder (I1.7)',
   [MEM.EDGE_IDENT]: 'Memoria de flanco del fin de asentamiento',
   [MEM.EDGE_C1]: 'Memoria de flanco: desviador 1 extendido',
@@ -43,7 +47,7 @@ export const MEM_DESC = Object.freeze({
   C3: 'Contador: rampa 3 (negras)',
 });
 
-const { M_RUN, M_FAULT, M_FULL, M_ESTOP, M_ENC } = MEM;
+const { M_RUN, M_FAULT, M_FULL, M_ESTOP, M_ENC, M_D1_CMD, M_D2_CMD } = MEM;
 const no = (addr) => ({ no: addr });
 const nc = (addr) => ({ nc: addr });
 const s = (...n) => ({ s: n });
@@ -120,26 +124,32 @@ export const PROGRAM = [
     { write: { db: DB, index: 0, fields: { present: true, metal: A.S2_METAL, red: A.S3_RED } } }),
 
   rung('d1_set',
-    `Desviador 1: en el pulso del encoder, si la celda ${D.div1Cell} tiene una pieza metálica, se ordena extender (Q0.2). Lee la celda ${D.div1Cell} = (200 - 60) / 20.`,
+    `Desviador 1: en el pulso del encoder, si la celda ${D.div1Cell} tiene una pieza metálica, se enclava la ORDEN de extender (M_D1_CMD). Lee la celda ${D.div1Cell} = (200 - 60) / 20. La orden es una memoria, distinta de la salida física Q0.2.`,
     s(no(M_ENC), no(`${DB}.present[${D.div1Cell}]`), no(`${DB}.metal[${D.div1Cell}]`)),
-    { set: A.D1_EXTEND }),
+    { set: M_D1_CMD }),
   rung('d1_reset',
-    'La orden se borra al llegar al reed de extendido (I1.3), o con emergencia: en emergencia el cilindro se queda donde está.',
-    p(no(A.D1_EXT), no(M_ESTOP)), { reset: A.D1_EXTEND }),
+    'La orden pendiente se borra solo al llegar al reed de extendido (I1.3). La emergencia NO la borra: así, tras rearmar, el desviador termina su carrera y la pieza se clasifica bien.',
+    no(A.D1_EXT), { reset: M_D1_CMD }),
+  rung('d1_out',
+    'Salida Q0.2 = orden pendiente y no emergencia. En emergencia la salida cae y el cilindro se queda donde está, pero la orden sigue pendiente. El watchdog vigila Q0.2, por eso no vence con la salida apagada.',
+    s(no(M_D1_CMD), nc(M_ESTOP)), { coil: A.D1_EXTEND }),
   rung('d1_retract',
-    'Retroceso del desviador 1: Q0.3 empuja hacia atrás mientras no haya orden de extender, no esté en el reed de retraído y no haya emergencia.',
-    s(nc(A.D1_EXTEND), nc(A.D1_RET), nc(M_ESTOP)), { coil: A.D1_RETRACT }),
+    'Retroceso del desviador 1: Q0.3 empuja hacia atrás mientras no haya orden pendiente, no esté en el reed de retraído y no haya emergencia.',
+    s(nc(M_D1_CMD), nc(A.D1_RET), nc(M_ESTOP)), { coil: A.D1_RETRACT }),
 
   rung('d2_set',
-    `Desviador 2: en el pulso del encoder, si la celda ${D.div2Cell} tiene una pieza roja y no metálica, se ordena extender (Q0.4). Lee la celda ${D.div2Cell} = (280 - 60) / 20.`,
+    `Desviador 2: en el pulso del encoder, si la celda ${D.div2Cell} tiene una pieza roja y no metálica, se enclava la orden de extender (M_D2_CMD). Lee la celda ${D.div2Cell} = (280 - 60) / 20.`,
     s(no(M_ENC), no(`${DB}.present[${D.div2Cell}]`), no(`${DB}.red[${D.div2Cell}]`), nc(`${DB}.metal[${D.div2Cell}]`)),
-    { set: A.D2_EXTEND }),
+    { set: M_D2_CMD }),
   rung('d2_reset',
-    'La orden se borra al llegar al reed de extendido (I1.5), o con emergencia.',
-    p(no(A.D2_EXT), no(M_ESTOP)), { reset: A.D2_EXTEND }),
+    'La orden pendiente se borra solo al llegar al reed de extendido (I1.5), nunca por la emergencia.',
+    no(A.D2_EXT), { reset: M_D2_CMD }),
+  rung('d2_out',
+    'Salida Q0.4 = orden pendiente y no emergencia, igual que el desviador 1.',
+    s(no(M_D2_CMD), nc(M_ESTOP)), { coil: A.D2_EXTEND }),
   rung('d2_retract',
-    'Retroceso del desviador 2, igual que el 1 con Q0.4 e I1.4.',
-    s(nc(A.D2_EXTEND), nc(A.D2_RET), nc(M_ESTOP)), { coil: A.D2_RETRACT }),
+    'Retroceso del desviador 2, igual que el 1 con M_D2_CMD e I1.4.',
+    s(nc(M_D2_CMD), nc(A.D2_RET), nc(M_ESTOP)), { coil: A.D2_RETRACT }),
 
   rung('lamp_run', 'Lámpara verde: en marcha.', no(M_RUN), { coil: A.LAMP_RUN }),
   rung('lamp_fault', 'Lámpara roja: falla o emergencia.', p(no(M_FAULT), no(M_ESTOP)), { coil: A.LAMP_FAULT }),
@@ -151,7 +161,7 @@ export const SUBSYSTEM_RUNGS = Object.freeze({
   alimentador: ['feed_gap', 'feed_set', 'feed_reset'],
   sensores: ['ident_settle', 'ident_write'],
   memoria: ['track_shift'],
-  desviadores: ['d1_set', 'd1_reset', 'd1_retract', 'd2_set', 'd2_reset', 'd2_retract'],
+  desviadores: ['d1_set', 'd1_reset', 'd1_out', 'd1_retract', 'd2_set', 'd2_reset', 'd2_out', 'd2_retract'],
   contadores: ['count_c1', 'count_c2', 'count_c3', 'full', 'lamp_full'],
   scan: 'all',
 });
