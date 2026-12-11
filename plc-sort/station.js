@@ -820,6 +820,17 @@ export function createStation(scene) {
       allIso();
     },
     anchors,
+    // world-space (m) boxes of every visible part of the station, for the callouts to keep clear of
+    obstacles() {
+      root.updateMatrixWorld(true);
+      const out = [];
+      for (const m of meshes) {
+        let vis = true;
+        for (let o = m; o && vis; o = o.parent) vis = o.visible;
+        if (vis) out.push(new THREE.Box3().setFromObject(m));
+      }
+      return out;
+    },
     root,
     cylinders,
     subsystems: SUBS,

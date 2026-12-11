@@ -92,7 +92,7 @@ export function runLive() {
   let shown = null; // what the console / station drew last (a Frame in the tour, the Sim live)
 
   // ------------------------------------------------------------------------------------------ camera
-  const HERO = {tx: 0.3, ty: 0.1, tz: 0.03, az: 0.55, el: 0.5, d: 3.4};
+  const HERO = {tx: 0.3, ty: 0.1, tz: 0.03, az: 0.55, el: 0.5, d: 2.7};
   const cam = {...HERO};
   for (const k of Object.keys(cam)) cam[k] = num(k, cam[k]);
   const a = station.anchors;
@@ -156,7 +156,18 @@ export function runLive() {
     const k = Math.min(innerWidth / LAYOUT.w, innerHeight / LAYOUT.h);
     return [(p[0] - (innerWidth - LAYOUT.w * k) / 2) / k, (p[1] - (innerHeight - LAYOUT.h * k) / 2) / k];
   };
-  const callouts = createCallouts(ui, station.anchors, toLayout);
+  // screen rects (layout px) of the station parts: the 8 corners of each world box through the stage camera
+  const obstacleRects = () => station.obstacles().flatMap((b) => {
+    const ps = [];
+    for (const x of [b.min.x, b.max.x]) for (const y of [b.min.y, b.max.y]) for (const z of [b.min.z, b.max.z]) ps.push(toLayout(new THREE.Vector3(x, y, z)));
+    if (ps.some((p) => !p)) return [];
+    const xs = ps.map((p) => p[0]);
+    const ys = ps.map((p) => p[1]);
+    const x = Math.min(...xs);
+    const y = Math.min(...ys);
+    return [{x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y}];
+  });
+  const callouts = createCallouts(ui, station.anchors, toLayout, obstacleRects);
   addEventListener('resize', () => callouts.invalidate());
   const nearHero = () => Object.keys(HERO).reduce((d, k) => d + Math.abs(cam[k] - HERO[k]) * (k === 'd' ? 0.5 : 1), 0) < CALLOUT.heroTol;
 

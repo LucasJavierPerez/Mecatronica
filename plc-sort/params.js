@@ -94,6 +94,8 @@ export const CALLOUT = deepFreeze({
   charW: 8.6, padX: 16, h: 26, // label box estimate from its text length (14 px bold)
   dists: [44, 78, 120], // gaps between anchor and label tried in turn
   turns: [0, 0.7, -0.7, 1.4, -1.4, 2.1, -2.1, Math.PI], // direction turns (rad) tried at each gap, around the outward direction
-  gap: 6, // clearance kept between labels, and from labels to anchors (px)
+  gap: 6, // clearance kept between labels, and from labels to anchors and station parts (px)
+  scanStep: 8, // grid step (px) of the fallback scan of the free region for a spot clear of every station part
+  maxLeader: 260, // longest leader (px) the fallback scan accepts
   heroTol: 0.03, // how close to the hero camera the view must be for the labels to show
 });

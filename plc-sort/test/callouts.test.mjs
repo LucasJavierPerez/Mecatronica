@@ -37,3 +37,27 @@ test('the leader runs from the label edge to the anchor and the layout is determ
 test('the callout list names the spec parts in Spanish', () => {
   assert.deepEqual(CALLOUT_ITEMS.map(([k]) => k), ['sensorS1', 'sensorS2', 'sensorS3', 'diverter1', 'diverter2', 'encoder', 'chute1', 'chute2', 'chute3']);
 });
+
+test('a label is never placed over an obstacle, and the labels still find room around them', () => {
+  const obstacles = [
+    { x: mid[0] - 120, y: mid[1] - 30, w: 240, h: 60 }, // a long part across the middle
+    { x: mid[0] - 20, y: mid[1] - 150, w: 40, h: 90 },
+  ];
+  const pts = [[mid[0] - 90, mid[1]], [mid[0], mid[1]], [mid[0] + 90, mid[1]], [mid[0], mid[1] - 100]];
+  const out = layoutCallouts(items(pts), CALLOUT, obstacles);
+  assert.ok(out.length >= 3, `only ${out.length} labels found room`);
+  for (const a of out) {
+    for (const o of obstacles) {
+      const gap = CALLOUT.gap;
+      const clear = a.rect.x + a.rect.w + gap <= o.x || o.x + o.w + gap <= a.rect.x || a.rect.y + a.rect.h + gap <= o.y || o.y + o.h + gap <= a.rect.y;
+      assert.ok(clear, `${a.key} sits over an obstacle`);
+    }
+    assert.ok(a.rect.x >= R.x0 && a.rect.y >= R.y0 && a.rect.x + a.rect.w <= R.x1 && a.rect.y + a.rect.h <= R.y1, a.key);
+  }
+  assert.deepEqual(out, layoutCallouts(items(pts), CALLOUT, obstacles));
+});
+
+test('a label with no empty background within reach is dropped rather than placed over a part', () => {
+  const wall = [{ x: R.x0, y: R.y0, w: R.x1 - R.x0, h: R.y1 - R.y0 }];
+  assert.deepEqual(layoutCallouts(items([[mid[0], mid[1]]]), CALLOUT, wall), []);
+});

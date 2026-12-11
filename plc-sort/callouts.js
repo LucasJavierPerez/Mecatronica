@@ -21,9 +21,12 @@ const inside = (r, p, pad) => p.x > r.x - pad && p.x < r.x + r.w + pad && p.y > 
 
 // items: [{key, text, x, y}] with (x, y) the projected anchor in layout px, or null when it is behind the camera.
 // Returns [{key, text, rect: {x, y, w, h}, from: [ax, ay], to: [lx, ly]}] for the labels that found room; the others
-// are left out. A label never overlaps another label, never covers any anchor (the part it names included), stays
-// inside the free region and its leader never crosses another label.
-export function layoutCallouts(items, cfg = CALLOUT) {
+// are left out. A label never overlaps another label or an obstacle, never covers any anchor (the part it names
+// included), stays inside the free region and its leader never crosses another label.
+// obstacles: [{x, y, w, h}] screen rects of the station parts. A label never overlaps one (with cfg.gap): labels only sit
+// on empty background, so besides the radial search around the anchor there is a scan of the whole free region
+// (nearest legal spot first), which also finds the margins left and right of the station.
+export function layoutCallouts(items, cfg = CALLOUT, obstacles = []) {
   const {region, gap} = cfg;
   const live = items.filter((it) => it.x != null);
   const pts = live.map((it) => ({x: it.x, y: it.y}));
@@ -40,27 +43,47 @@ export function layoutCallouts(items, cfg = CALLOUT) {
     const n = Math.hypot(ux, uy) || 1;
     ux /= n;
     uy /= n;
+    // a candidate rect is legal when it is inside the region, clear of labels, obstacles and anchors, with a leader
+    // that crosses no other label
+    const legal = (r) => {
+      if (r.x < box.x || r.y < box.y || r.x + r.w > box.x + box.w || r.y + r.h > box.y + box.h) return null;
+      if (placed.some((p) => hits(r, p.rect, gap))) return null;
+      if (obstacles.some((o) => hits(r, o, gap))) return null;
+      if (pts.some((p) => inside(r, p, gap))) return null;
+      const to = [Math.min(r.x + r.w, Math.max(r.x, it.x)), Math.min(r.y + r.h, Math.max(r.y, it.y))];
+      for (let k = 1; k < 12; k++) {
+        const q = {x: to[0] + ((it.x - to[0]) * k) / 12, y: to[1] + ((it.y - to[1]) * k) / 12};
+        if (placed.some((p) => inside(p.rect, q, 0))) return null;
+      }
+      return to;
+    };
     let best = null;
+    const accept = (r) => {
+      const to = legal(r);
+      if (!to) return false;
+      best = {key: it.key, text: it.text, rect: r, from: [it.x, it.y], to};
+      return true;
+    };
     search: for (const d of cfg.dists) {
       for (const turn of cfg.turns) {
         const c = Math.cos(turn);
         const s = Math.sin(turn);
         const dx = ux * c - uy * s;
         const dy = ux * s + uy * c;
-        const r = {x: it.x + dx * d + dx * (w / 2) - w / 2, y: it.y + dy * d + dy * (h / 2) - h / 2, w, h};
-        if (r.x < box.x || r.y < box.y || r.x + r.w > box.x + box.w || r.y + r.h > box.y + box.h) continue;
-        if (placed.some((p) => hits(r, p.rect, gap))) continue;
-        if (pts.some((p) => inside(r, p, gap))) continue;
-        const to = [Math.min(r.x + r.w, Math.max(r.x, it.x)), Math.min(r.y + r.h, Math.max(r.y, it.y))];
-        let crosses = false;
-        for (let k = 1; k < 12 && !crosses; k++) {
-          const q = {x: to[0] + ((it.x - to[0]) * k) / 12, y: to[1] + ((it.y - to[1]) * k) / 12};
-          crosses = placed.some((p) => inside(p.rect, q, 0));
-        }
-        if (crosses) continue;
-        best = {key: it.key, text: it.text, rect: r, from: [it.x, it.y], to};
-        break search;
+        if (accept({x: it.x + dx * d + dx * (w / 2) - w / 2, y: it.y + dy * d + dy * (h / 2) - h / 2, w, h})) break search;
       }
+    }
+    if (!best && cfg.scanStep) {
+      const cand = [];
+      for (let y = box.y; y + h <= box.y + box.h; y += cfg.scanStep) {
+        for (let x = box.x; x + w <= box.x + box.w; x += cfg.scanStep) {
+          const to = [Math.min(x + w, Math.max(x, it.x)), Math.min(y + h, Math.max(y, it.y))];
+          const dist = Math.hypot(to[0] - it.x, to[1] - it.y);
+          if (dist <= cfg.maxLeader) cand.push({x, y, dist});
+        }
+      }
+      cand.sort((a, b) => a.dist - b.dist || a.y - b.y || a.x - b.x);
+      for (const c of cand) if (accept({x: c.x, y: c.y, w, h})) break;
     }
     if (best) placed.push(best);
   }
@@ -68,7 +91,8 @@ export function layoutCallouts(items, cfg = CALLOUT) {
 }
 
 // DOM layer inside the 1600 x 900 overlay `parent`. project(v) -> [x, y] in layout px or null.
-export function createCallouts(parent, anchors, project) {
+// obstacles() -> [{x, y, w, h}] projected station parts, read when the layout is redone.
+export function createCallouts(parent, anchors, project, obstacles = () => []) {
   const NS = 'http://www.w3.org/2000/svg';
   const svg = document.createElementNS(NS, 'svg');
   svg.setAttribute('class', 'co-svg');
@@ -99,7 +123,7 @@ export function createCallouts(parent, anchors, project) {
         ? layoutCallouts(els.map((e) => {
           const p = project(anchors[e.key]);
           return {key: e.key, text: e.text, x: p?.[0] ?? null, y: p?.[1] ?? null};
-        }))
+        }), CALLOUT, obstacles())
         : [];
       const byKey = new Map(laid.map((l) => [l.key, l]));
       for (const e of els) {
