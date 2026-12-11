@@ -1,7 +1,8 @@
 // The live page: every console control drives the sim, Paso runs exactly one scan and animates it, the subsystem
 // buttons isolate parts and frame the 3D, orbit / wheel zoom, quality tiers that only step down, window scaling.
 // With nobody touching it the page plays film.js's tour (cursor, captions, chip) over a recorded sim; any pointerdown,
-// wheel or key hands control to the visitor (a fresh live sim, hero view, mode Vista) and 25 s of quiet hands it back.
+// wheel or key hands control to the visitor (hero view, mode Vista; the first time a fresh live sim, afterwards the
+// session they left) and 25 s of quiet, never while paused or stepping, hands it back.
 // Debug / capture params: ?render (frozen clock, window.seek(t) renders the tour at t), ?tier=N, ?notour (start
 // in live mode), ?cut=1, ?iso=<sub>, ?mode=ladder|io, ?sub=<sub> (the last four need ?notour),
 // ?az= ?el= ?d= ?tx= ?ty= ?tz= (hero camera).
@@ -20,6 +21,7 @@ const STEP_MS = 1200;
 const STEP_PHASES = [['read', 0.25], ['exec', 0.75], ['write', 1]]; // phase ends as fractions of STEP_MS
 const CAM_MS = 900;
 const IDLE_DEFAULT_MS = 25000; // no input for this long: back to the tour
+const SLOW_FRAME_MS = 24; // mean frame time above this for 2 s drops one quality tier (20 ms would be exactly 50 Hz)
 const MIN_HOLD_SCANS = 2; // a pushbutton stays down at least this many scans so a quick click is never missed
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 
@@ -78,7 +80,8 @@ export function runLive() {
   addEventListener('resize', fitUi);
 
   // ------------------------------------------------------------------------------------------ sim (live)
-  let live = createSim(SIM_OPTS); // replaced by a fresh one whenever the visitor takes over from the tour
+  let live = createSim(SIM_OPTS); // the visitor's session: created once, kept across tour round trips
+  let liveStarted = false; // the first takeover starts it from the defaults
   let paused = false;
   let speed = 1;
   let tour = !q.has('notour'); // the tour plays until the first input
@@ -219,15 +222,21 @@ export function runLive() {
     applied = {};
     tween = null;
     finishStep();
+    // a held pushbutton must not stay pressed while the sim sleeps (the E-stop is a latched switch: it stays)
+    for (const b of ['start', 'stop', 'reset']) if (live.plant.buttons[b]) apply(live, {type: 'release', button: b});
+    pressedAt.clear();
+    pendingRelease.clear();
     lastInput = performance.now();
     paintChip();
   };
   // snap: the input landed on the 3D view, where an orbit or zoom starts from the hero view at once
   const takeOver = (snap) => {
     tour = false;
-    live = createSim(SIM_OPTS); // stopped: the visitor starts it
-    pressedAt.clear();
-    pendingRelease.clear();
+    if (!liveStarted) {
+      liveStarted = true; // first takeover: the sim created at load, stopped, for the visitor to start
+      paused = false;
+      speed = 1;
+    }
     finishStep();
     setModeView('default');
     con.setSubsystem(null);
@@ -388,6 +397,10 @@ export function runLive() {
     addEventListener('wheel', touch, {capture: true, passive: true});
     addEventListener('keydown', touch, true);
     addEventListener('pointermove', () => (lastInput = performance.now()), {passive: true});
+    // coming back to a hidden tab is not 25 s of neglect
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) lastInput = performance.now();
+    });
     chipEl.addEventListener('pointerdown', () => {
       if (tour) takeOver(false);
       else startTour();
@@ -448,16 +461,16 @@ export function runLive() {
         stepTween(now);
         paintStep(now);
         draw(live);
-        if (now - lastInput > IDLE_MS) startTour();
+        if (!paused && now - lastInput > IDLE_MS) startTour();
       }
-      // quality: mean frame time over 2 s above 20 ms -> one tier down, never back up
+      // quality: mean frame time over 2 s above SLOW_FRAME_MS -> one tier down, never back up
       if (win.skip > 0) win.skip--;
       else if (ft < 250) {
         win.sum += ft;
         win.n++;
       }
       if (now - win.t0 >= 2000) {
-        if (win.n > 10 && win.sum / win.n > 20 && tier < TIERS.length - 1) {
+        if (win.n > 10 && win.sum / win.n > SLOW_FRAME_MS && tier < TIERS.length - 1) {
           tier++;
           stage.setTier(tier);
           fit();

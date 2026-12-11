@@ -81,15 +81,50 @@ test('the recorded run tells the story: MARCHA, FAULT stops the belt, E-stop dro
   assert.equal(f(beat('ladder') - 0.5).Q['Q0.0'], true);
 });
 
-test('every part ends in its own chute, except the one the blocked diverter let through', () => {
-  const last = tourFrames[tourFrames.length - 1];
-  const inChutes = last.parts.filter((p) => p.where.startsWith('chute'));
-  assert.ok(inChutes.length >= 14);
-  const wrong = inChutes.filter((p) => KIND_CHUTE[p.kind] !== Number(p.where.slice(5)));
-  assert.equal(wrong.length, 1, JSON.stringify(wrong));
-  assert.equal(wrong[0].kind, 'metal');
-  // no chute fills up and stops the feed during the tour
-  assert.ok(tourFrames.every((f) => !f.Q['Q1.0'] || (f.t > 36000 && f.t < 38600)), 'amber lamp only after the fault');
+const inChutes = (f) => [1, 2, 3].map((c) => f.parts.filter((p) => p.where === `chute${c}`).length);
+const counters = (f) => ['C1', 'C2', 'C3'].map((c) => f.C[c].cv);
+
+test('the counters equal the parts in each chute at every beat and outside the Vaciar-to-RESET recoveries', () => {
+  const frameOf = (t) => tourFrames[Math.round(t * 30)];
+  for (const b of BEATS) assert.deepEqual(counters(frameOf(b.t)), inChutes(frameOf(b.t)), `beat ${b.name}`);
+  // a recovery runs from the beat that starts it to the RESET release that zeroes the counters
+  const windows = SCRIPT.filter((e) => e.event?.button === 'reset' && e.event.type === 'release').map((rel) => {
+    const start = BEATS.filter((b) => b.t < rel.t).at(-1).t;
+    return [start, rel.t + 0.2];
+  });
+  assert.equal(windows.length, 2);
+  let checked = 0;
+  tourFrames.forEach((f) => {
+    const t = f.t / 1000;
+    if (windows.some(([a, z]) => t >= a && t <= z)) return;
+    // a diverter counts at its reed, a moment before the pushed part has finished falling; the exit counter reads
+    // the drop one scan late: so a counter may exceed its chute by the parts still falling there, or lag by one
+    const falling = [1, 2, 3].map((c) => f.parts.filter((p) => p.where === 'falling' && p.chute === c).length);
+    const have = inChutes(f);
+    counters(f).forEach((n, k) => {
+      assert.ok(n >= have[k] - 1 && n <= have[k] + falling[k], `t=${t}: counter ${k + 1} = ${n}, chute ${have[k]} (+${falling[k]} falling)`);
+    });
+    checked++;
+  });
+  assert.ok(checked > tourFrames.length * 0.6);
+  assert.deepEqual(counters(tourFrames.at(-1)), inChutes(tourFrames.at(-1)));
+  // every RESET is preceded by emptying all three chutes
+  for (const rel of SCRIPT.filter((e) => e.event?.button === 'reset' && e.event.type === 'press')) {
+    const emptied = SCRIPT.filter((e) => e.event?.type === 'emptyChute' && e.t < rel.t && e.t > rel.t - 6).map((e) => e.event.i).sort();
+    assert.deepEqual(emptied, [0, 1, 2], `RESET at ${rel.t}`);
+  }
+});
+
+test('the one metal part the blocked diverter let through is the only misplaced part of the whole tour', () => {
+  const wrong = new Set();
+  for (const f of tourFrames) {
+    for (const p of f.parts) if (p.where.startsWith('chute') && KIND_CHUTE[p.kind] !== Number(p.where.slice(5))) wrong.add(`${p.id}:${p.kind}`);
+  }
+  assert.equal(wrong.size, 1, [...wrong].join());
+  assert.ok([...wrong][0].endsWith(':metal'));
+  assert.ok(SCRIPT.find((e) => e.beat === 'enclavada').caption.includes('pasó de largo'), 'the caption owns up to it');
+  const last = tourFrames.at(-1);
+  assert.ok(last.parts.filter((p) => p.where.startsWith('chute')).length >= 5);
 });
 
 test('frameAt interpolates belt, cylinders and parts between recorded frames', () => {

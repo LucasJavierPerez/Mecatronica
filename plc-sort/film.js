@@ -37,26 +37,32 @@ export const SCRIPT = [
   {t: 23.2, beat: 'desviadores', sub: 'desviadores', view: 'desviadores', cut: true, spot: 'sub:desviadores', caption: 'Desviadores con corte: el vástago empuja la pieza hacia su rampa'},
   // 6. fault: diverter 1 blocked
   {t: 29.0, beat: 'falla', cut: false, sub: null, view: 'hero', spot: 'fault', caption: 'Falla inyectada: Desviador 1 bloqueado', event: {type: 'fault', key: 'd1Blocked', value: true}},
-  {t: 32.0, beat: 'enclavada', caption: 'FALLA enclavada: el watchdog detiene la cinta'},
-  // 7. clear it
-  {t: 36.4, beat: 'recupera', spot: 'fault', caption: 'Se quita la falla, luego RESET y MARCHA', event: {type: 'fault', key: 'd1Blocked', value: false}},
-  {t: 37.4, spot: 'reset', hold: 0.3, event: {type: 'press', button: 'reset'}},
-  {t: 37.7, event: {type: 'release', button: 'reset'}},
-  {t: 38.4, spot: 'start', hold: 0.3, event: {type: 'press', button: 'start'}},
-  {t: 38.7, event: {type: 'release', button: 'start'}},
+  {t: 32.0, beat: 'enclavada', caption: 'FALLA enclavada: el watchdog detiene la cinta y la pieza metálica pasó de largo'},
+  // 7. clear it: the pending stroke finishes, then the chutes are emptied BEFORE any RESET (RESET zeroes the counters)
+  {t: 36.4, beat: 'recupera', spot: 'fault', caption: 'Se quita la falla: el desviador termina su carrera pendiente y la rampa 1 llega a 5', event: {type: 'fault', key: 'd1Blocked', value: false}},
+  {t: 38.4, spot: 'chute:0', event: {type: 'emptyChute', i: 0}},
+  {t: 39.2, spot: 'chute:1', event: {type: 'emptyChute', i: 1}},
+  {t: 40.0, spot: 'chute:2', event: {type: 'emptyChute', i: 2}},
+  {t: 41.0, spot: 'reset', hold: 0.3, caption: 'Con las rampas vacías, RESET pone los contadores en cero; luego MARCHA', event: {type: 'press', button: 'reset'}},
+  {t: 41.3, event: {type: 'release', button: 'reset'}},
+  {t: 42.2, spot: 'start', hold: 0.3, event: {type: 'press', button: 'start'}},
+  {t: 42.5, event: {type: 'release', button: 'start'}},
   // 8. emergency stop
-  {t: 42.0, beat: 'emergencia', spot: 'estop', hold: 0.2, caption: 'PARADA DE EMERGENCIA: todas las salidas caen y las piezas quedan donde están', event: {type: 'press', button: 'estop'}},
-  // 9. release and restart
-  {t: 47.6, beat: 'reinicio', spot: 'estop', hold: 0.2, caption: 'Se suelta, RESET y MARCHA: las piezas siguen bien clasificadas', event: {type: 'release', button: 'estop'}},
-  {t: 49.1, spot: 'reset', hold: 0.3, event: {type: 'press', button: 'reset'}},
-  {t: 49.4, event: {type: 'release', button: 'reset'}},
-  {t: 50.3, spot: 'start', hold: 0.3, event: {type: 'press', button: 'start'}},
-  {t: 50.6, event: {type: 'release', button: 'start'}},
+  {t: 46.0, beat: 'emergencia', spot: 'estop', hold: 0.2, caption: 'PARADA DE EMERGENCIA: todas las salidas caen y las piezas quedan donde están', event: {type: 'press', button: 'estop'}},
+  // 9. release, empty the chutes, RESET, START
+  {t: 51.6, beat: 'reinicio', spot: 'estop', hold: 0.2, caption: 'Se suelta el hongo: antes del RESET se vacían las rampas y los contadores coinciden', event: {type: 'release', button: 'estop'}},
+  {t: 53.2, spot: 'chute:0', event: {type: 'emptyChute', i: 0}},
+  {t: 54.0, spot: 'chute:1', event: {type: 'emptyChute', i: 1}},
+  {t: 54.8, spot: 'chute:2', event: {type: 'emptyChute', i: 2}},
+  {t: 56.0, spot: 'reset', hold: 0.3, caption: 'RESET y MARCHA: las piezas de la cinta siguen bien clasificadas', event: {type: 'press', button: 'reset'}},
+  {t: 56.3, event: {type: 'release', button: 'reset'}},
+  {t: 57.2, spot: 'start', hold: 0.3, event: {type: 'press', button: 'start'}},
+  {t: 57.5, event: {type: 'release', button: 'start'}},
   // 10. ladder mode on the self-holding rung
-  {t: 54.1, beat: 'ladder', sub: 'arranque', view: 'arranque', mode: 'ladder', spot: 'mode:ladder', rest: [1390, 680], step: {phase: 'exec', rungId: 'run'}, caption: 'Modo Ladder: el segmento de autorretención sostiene M_RUN'},
-  {t: 60.1, mode: 'default', sub: null, view: 'hero', step: null, caption: null},
+  {t: 61.0, beat: 'ladder', sub: 'arranque', view: 'arranque', mode: 'ladder', spot: 'mode:ladder', rest: [1390, 680], step: {phase: 'exec', rungId: 'run'}, caption: 'Modo Ladder: el segmento de autorretención sostiene M_RUN'},
+  {t: 67.0, mode: 'default', sub: null, view: 'hero', step: null, caption: null},
 ];
-export const DURATION = 61;
+export const DURATION = 68;
 
 // ------------------------------------------------------------------------------------------------ recorded sim
 const SIM_SCRIPT = SCRIPT.filter((e) => e.event).map((e) => ({t: Math.round(e.t * 1000), event: e.event}));
