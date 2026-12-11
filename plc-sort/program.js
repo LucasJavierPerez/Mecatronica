@@ -52,7 +52,7 @@ const rung = (id, comment, net, ...out) => ({ id, comment, net, out });
 
 export const PROGRAM = [
   rung('estop_set',
-    'Emergencia: el pulsador es NC, así que en reposo I0.2 vale 1 y al pulsarlo vale 0. Por eso se programa un contacto NA: cuando I0.2 = 0 se enclava M_ESTOP.',
+    'Emergencia: el pulsador está cableado NC, así que en reposo I0.2 = 1 y al pulsarlo (o si se corta el cable) I0.2 = 0. Para detectar ese 0 se usa un contacto NC del programa, que conduce cuando I0.2 = 0, y se enclava M_ESTOP.',
     nc(A.ESTOP), { set: M_ESTOP }),
   rung('estop_reset',
     'Solo RESET libera la emergencia, y únicamente con la seta ya rearmada (I0.2 = 1). Soltar la seta sola no rearma nada.',
@@ -74,7 +74,7 @@ export const PROGRAM = [
     s(no(A.RESET), no(A.ESTOP), nc('T_wd')), { reset: M_FAULT }),
 
   rung('run',
-    'Marcha con autorretención: (START o M_RUN) y STOP y seta. STOP e I0.2 son NC: en reposo valen 1, por eso van como contactos NA. Bloquea M_ESTOP y M_FAULT.',
+    'Marcha con autorretención: (START o M_RUN) y STOP y seta. STOP e I0.2 están cableados NC (valen 1 en reposo), por eso aquí van como contactos NA: conducen mientras no se pulsan. Contrasta con la emergencia, que busca el 0 con un contacto NC. Bloquea M_ESTOP y M_FAULT.',
     s(p(no(A.START), no(M_RUN)), no(A.STOP), no(A.ESTOP), nc(M_ESTOP), nc(M_FAULT)),
     { coil: M_RUN }),
 
