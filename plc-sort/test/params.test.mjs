@@ -38,3 +38,16 @@ test('I/O table is well formed', () => {
 test('plant geometry numbers live in P', () => {
   assert.ok(P.paddleWidth > 0 && P.beltWidth > 0 && P.fallMs > 0);
 });
+
+test('station geometry G is frozen and consistent with P', async () => {
+  const { G } = await import('../params.js');
+  assert.ok(Object.isFrozen(G) && Object.isFrozen(G.cyl) && Object.isFrozen(G.chute) && Object.isFrozen(G.panel));
+  // 8 encoder slots per drum turn: one slot per encoder pitch of belt travel
+  assert.ok(Math.abs(2 * Math.PI * G.rollerR - G.encoderSlots * P.encoderPitch) < 1e-9);
+  // the retracted paddle face touches a part (belt axis, edge at -part.d/2) exactly at half stroke
+  assert.ok(Math.abs(G.face0 + P.cyl.stroke * 0.5 - -P.part.d / 2) < 1e-9);
+  // the ejector pusher reaches the part centre of the belt axis at full stroke
+  assert.equal(G.magazine.z + P.cyl.stroke, 0);
+  // the cylinder interior holds the piston travel
+  assert.ok(G.cyl.len - 2 * G.cyl.cap > G.cyl.pistonLead + P.cyl.stroke + G.cyl.pistonT);
+});
