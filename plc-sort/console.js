@@ -513,7 +513,7 @@ export function createConsole(app) {
       faults: state.faults ?? {},
       phase: state.phase ?? state.scanPhase,
       chutes: state.plant?.chutes ?? state.chutes ?? [0, 0, 0],
-      buttons: state.plant?.buttons ?? {},
+      buttons: state.plant?.buttons ?? state.buttons ?? {},
       t: state.t ?? 0,
     };
     for (const p of phEls) setCls(p, 'on', p.dataset.ph === (stepCursor ? stepCursor.phase : s.phase));

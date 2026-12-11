@@ -110,7 +110,8 @@ function frame(sim, t) {
   const { plant, plc } = sim;
   return cloneState({
     t,
-    parts: plant.parts.map(({ id, kind, where, x, y, chute }) => (chute ? { id, kind, where, x, y, chute } : { id, kind, where, x, y })),
+    parts: plant.parts.map(({ id, kind, where, x, y, fallT, chute }) =>
+      chute ? { id, kind, where, x, y, fallT, chute } : { id, kind, where, x, y, fallT }),
     cyl: {
       ejector: plant.cyl.ejector.pos,
       d1: plant.cyl.d1.pos,
@@ -126,6 +127,9 @@ function frame(sim, t) {
     DB: plc.DB,
     trace: sim.trace,
     scanPhase: sim.phase,
+    buttons: plant.buttons,
+    faults: sim.faults,
+    forces: sim.forces,
   });
 }
 

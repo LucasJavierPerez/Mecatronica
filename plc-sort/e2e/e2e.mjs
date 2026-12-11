@@ -1,5 +1,6 @@
 // End-to-end check of the live page: node plc-sort/e2e/e2e.mjs [path-to-html]
-// MARCHA -> parts reach chutes; PARADA DE EMERGENCIA -> FAULT lamp lit and I0.2 off; Paso x2 -> scan counter +2.
+// Tour -> first click takes over (fresh live sim) -> MARCHA -> parts reach chutes; PARADA DE EMERGENCIA -> FAULT lamp lit
+// and I0.2 off; Paso x2 -> scan counter +2; then, on a second page, 3 s of quiet hands control back to the tour.
 // WebGL runs on SwiftShader (software), so ?tier=2 is used and the sim is polled rather than trusted to run at 1x.
 import {createRequire} from 'node:module';
 import path from 'node:path';
@@ -18,14 +19,21 @@ const page = await browser.newPage({viewport: {width: 1600, height: 900}, device
 page.setDefaultTimeout(120000);
 const errors = [];
 page.on('pageerror', (e) => errors.push(e.message));
-await page.goto(`file://${file}?tier=2`);
+await page.goto(`file://${file}?tier=2&idle=600000`); // idle return off: the sim runs slower than real time here
 await page.waitForFunction(() => typeof window.seek === 'function' && document.querySelector('.plc'));
-await page.waitForFunction(() => window.LIVE.t > 100); // first frame drawn: the loop is running
+// nobody has touched the page: the tour plays, with its chip, and the live sim has not started
+const chipText = (pg) => pg.$eval('.tchip', (e) => e.textContent);
+await page.waitForFunction(() => document.querySelector('.tchip')?.textContent.includes('RECORRIDO AUTOMÁTICO'));
+if (!(await page.evaluate(() => typeof window.DURATION === 'number' && window.DURATION > 50))) fail('window.DURATION missing');
+if ((await page.evaluate(() => window.LIVE.t)) !== 0) fail('live sim advanced during the tour');
 
 const chutes = () => page.$$eval('.rt .row[data-c] b', (els) => els.map((e) => Number(e.textContent.split('/')[0])));
 const scanCount = async () => Number(await page.$eval('.scan .sc b', (e) => e.textContent));
 
+// the first click is the takeover: a fresh live sim, and this click's own press lands on it
 await page.click('button[data-b="start"]');
+if (!(await chipText(page)).includes('RETOMAR')) fail(`chip after takeover: ${await chipText(page)}`);
+await page.waitForFunction(() => window.LIVE.Q['Q0.0'] === true);
 await page.waitForTimeout(15000);
 // software GL can run well under real time: allow extra time for two chutes to be non-zero
 const deadline = Date.now() + 120000;
@@ -58,6 +66,17 @@ await page.click('button.step');
 const after = await scanCount();
 if (after - before !== 2) fail(`two Paso clicks moved the counter ${before} -> ${after}`);
 console.log(`Paso: ${before} -> ${after}`);
+
+// idle return: take over with the chip, stay quiet, the tour comes back by itself
+const idle = await browser.newPage({viewport: {width: 1600, height: 900}, deviceScaleFactor: 1});
+idle.setDefaultTimeout(120000);
+idle.on('pageerror', (e) => errors.push(e.message));
+await idle.goto(`file://${file}?tier=2&idle=3000`);
+await idle.waitForFunction(() => document.querySelector('.tchip')?.textContent.includes('RECORRIDO AUTOMÁTICO'));
+await idle.click('.tchip');
+if (!(await chipText(idle)).includes('RETOMAR')) fail('chip click did not take over');
+await idle.waitForFunction(() => document.querySelector('.tchip')?.textContent.includes('RECORRIDO AUTOMÁTICO'));
+console.log('idle: tour is back after quiet hands');
 
 if (errors.length) fail(`page errors: ${errors.join(' | ')}`);
 await browser.close();

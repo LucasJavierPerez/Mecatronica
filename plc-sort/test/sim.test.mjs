@@ -174,10 +174,27 @@ test('record is deterministic and JSON-safe; events apply before the scan at the
   assert.equal(JSON.stringify(a), JSON.stringify(b));
   assert.equal(a.length, 6 * 30 + 1);
   assert.deepEqual(Object.keys(a[0]).sort(),
-    ['C', 'DB', 'I', 'M', 'Q', 'T', 'beltPos', 'chutes', 'cyl', 'parts', 'scanPhase', 't', 'trace'].sort());
+    ['C', 'DB', 'I', 'M', 'Q', 'T', 'beltPos', 'buttons', 'chutes', 'cyl', 'faults', 'forces', 'parts', 'scanPhase', 't', 'trace'].sort());
   assert.deepEqual(JSON.parse(JSON.stringify(a)), a);
   const fAt = (ms) => a.find((f) => f.t >= ms);
   assert.equal(fAt(60).I[A.START], false);
   assert.equal(fAt(130).I[A.START], true);
   assert.equal(fAt(1000).Q[A.BELT], true);
+});
+
+test('frames carry part fallT so a replayed fall animates, plus buttons and faults', () => {
+  const script = [
+    { t: 100, event: { type: 'press', button: 'start' } },
+    { t: 200, event: { type: 'release', button: 'start' } },
+    { t: 500, event: { type: 'fault', key: 'd2Blocked', value: true } },
+  ];
+  const frames = record({ sequence: ['metal', 'red'], seed: 1 }, script, 12, 30);
+  const falling = frames.filter((f) => f.parts.some((p) => p.where === 'falling'));
+  assert.ok(falling.length > 3, 'some frames show a part mid-fall');
+  const fallTs = falling.map((f) => f.parts.find((p) => p.where === 'falling').fallT);
+  assert.ok(fallTs.every((v) => Number.isFinite(v) && v >= 0));
+  assert.ok(Math.max(...fallTs) > Math.min(...fallTs), 'fallT advances during the fall');
+  assert.ok(frames.every((f) => f.parts.every((p) => typeof p.fallT === 'number')));
+  assert.equal(frames[3].buttons.start, true);
+  assert.equal(frames[frames.length - 1].faults.d2Blocked, true);
 });

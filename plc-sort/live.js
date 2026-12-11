@@ -1,7 +1,10 @@
 // The live page: every console control drives the sim, Paso runs exactly one scan and animates it, the subsystem
 // buttons isolate parts and frame the 3D, orbit / wheel zoom, quality tiers that only step down, window scaling.
-// Debug / capture params: ?render (frozen clock, scripted run, window.seek), ?tier=N, ?cut=1, ?iso=<sub>,
-// ?mode=ladder|io, ?sub=<sub>, ?az= ?el= ?d= ?tx= ?ty= ?tz= (camera).
+// With nobody touching it the page plays film.js's tour (cursor, captions, chip) over a recorded sim; any pointerdown,
+// wheel or key hands control to the visitor (a fresh live sim, hero view, mode Vista) and 25 s of quiet hands it back.
+// Debug / capture params: ?render (frozen clock, window.seek(t) renders the tour at t), ?tier=N, ?notour (start
+// in live mode), ?cut=1, ?iso=<sub>, ?mode=ladder|io, ?sub=<sub> (the last four need ?notour),
+// ?az= ?el= ?d= ?tx= ?ty= ?tz= (hero camera).
 // Console modes 'ladder' and 'io' cover the screen with panels, so the 3D is dimmed (CSS opacity) and redrawn
 // only every 3rd frame there; 'default' shows it at full strength.
 import * as THREE from 'three';
@@ -9,24 +12,14 @@ import {warmComposer} from 'teardown-kit/warm.js';
 import {createStage, TIERS} from './stage.js';
 import {createStation} from './station.js';
 import {advance, apply, createSim, stepScan} from './sim.js';
-import {P} from './params.js';
-import {createConsole} from './console.js';
+import {SUBSYSTEMS, createConsole} from './console.js';
+import {DURATION, SIM_OPTS, makeCursor, ss, tourAt} from './film.js';
 
-const SIM_OPTS = {
-  sequence: ['metal', 'red', 'black', 'red', 'metal', 'black', 'black', 'red', 'metal', 'red'],
-  seed: 7,
-  refill: 'random',
-};
-// scripted run for ?render / window.seek (Task 9 points seek at the tour instead)
-const SCRIPT = [
-  {t: 200, event: {type: 'press', button: 'start'}},
-  {t: 300, event: {type: 'release', button: 'start'}},
-];
-const DURATION = 30;
 const LAYOUT = {w: 1600, h: 900, free: {x0: 290, x1: 940, y0: 64, y1: 600}}; // free area left by the console
 const STEP_MS = 1200;
 const STEP_PHASES = [['read', 0.25], ['exec', 0.75], ['write', 1]]; // phase ends as fractions of STEP_MS
 const CAM_MS = 900;
+const IDLE_DEFAULT_MS = 25000; // no input for this long: back to the tour
 const MIN_HOLD_SCANS = 2; // a pushbutton stays down at least this many scans so a quick click is never missed
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 
@@ -56,6 +49,7 @@ export function runLive() {
   const q = new URLSearchParams(location.search);
   const RENDER = q.has('render');
   const num = (k, d) => (q.has(k) ? Number(q.get(k)) : d);
+  const IDLE_MS = num('idle', IDLE_DEFAULT_MS);
 
   const app = document.getElementById('app');
   const canvas = document.createElement('canvas');
@@ -69,37 +63,28 @@ export function runLive() {
   hint.textContent = 'Girá el teléfono para ver la estación completa';
   document.body.appendChild(hint);
 
-  // ------------------------------------------------------------------------------------------ sim (live + scripted)
-  const live = createSim(SIM_OPTS);
+  // the tour's overlay, on the same 1600 x 900 layout as the console: caption, chip, the operator's cursor
+  const ui = document.createElement('div');
+  ui.className = 'tour';
+  ui.innerHTML = `<div class="tcap"></div><div class="tchip"></div><div class="tring"></div>
+    <svg class="tcur" width="26" height="26" viewBox="0 0 34 34"><path d="M4 3 L30 13.5 L17.5 17.5 L13.5 30 Z" fill="#111" stroke="#fff" stroke-width="2.2" stroke-linejoin="round"/></svg>`;
+  app.appendChild(ui);
+  const [capEl, chipEl, ringEl, curEl] = ui.children;
+  const fitUi = () => {
+    const s = Math.min(innerWidth / 1600, innerHeight / 900);
+    ui.style.transform = `translate(${(innerWidth - 1600 * s) / 2}px, ${(innerHeight - 900 * s) / 2}px) scale(${s})`;
+  };
+  fitUi();
+  addEventListener('resize', fitUi);
+
+  // ------------------------------------------------------------------------------------------ sim (live)
+  let live = createSim(SIM_OPTS); // replaced by a fresh one whenever the visitor takes over from the tour
   let paused = false;
   let speed = 1;
-
-  function makeRunner() {
-    const sim = createSim(SIM_OPTS);
-    let next = 0;
-    const flush = () => {
-      while (next < SCRIPT.length && SCRIPT[next].t <= sim.t) apply(sim, SCRIPT[next++].event);
-    };
-    return {
-      sim,
-      get clock() {
-        return sim.t + sim.acc;
-      },
-      advanceBy(dtMs) {
-        let left = dtMs;
-        flush();
-        while (left > 0) {
-          const chunk = next < SCRIPT.length ? Math.min(left, SCRIPT[next].t - sim.t - sim.acc) : left;
-          advance(sim, chunk);
-          while (sim.acc >= P.scanMs) advance(sim, 0);
-          left -= chunk;
-          flush();
-        }
-      },
-    };
-  }
-  let runner = RENDER ? makeRunner() : null;
-  const current = () => (runner ? runner.sim : live);
+  let tour = !q.has('notour'); // the tour plays until the first input
+  let tourClock = 0; // seconds into the tour
+  let lastInput = performance.now();
+  let shown = null; // what the console / station drew last (a Frame in the tour, the Sim live)
 
   // ------------------------------------------------------------------------------------------ camera
   const HERO = {tx: 0.3, ty: 0.1, tz: 0.03, az: 0.55, el: 0.5, d: 3.4};
@@ -154,14 +139,115 @@ export function runLive() {
   fit();
   addEventListener('resize', fit);
 
-  if (q.get('iso')) station.isolate(q.get('iso'));
-  if (q.has('cut')) station.setCutaway(true);
-  if (q.get('mode')) setModeView(q.get('mode'));
-  if (q.get('sub')) con.setSubsystem(q.get('sub'));
-
   function setModeView(m) {
     con.setMode(m);
     canvas.classList.toggle('dim', m !== 'default');
+  }
+
+  // ------------------------------------------------------------------------------------------ tour
+  // Where the cursor goes: the centre of each console control the script presses, in the 1600 x 900 layout.
+  // Measured while the console is in its default mode (the other modes move or hide the controls).
+  let cursorAt = null;
+  const measureSpots = () => {
+    if (app.querySelector('.plc').dataset.mode !== 'default') return;
+    const r0 = ui.getBoundingClientRect();
+    const k = r0.width / 1600;
+    const at = (sel) => {
+      const el = app.querySelector(sel);
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      return [(r.left + r.width / 2 - r0.left) / k, (r.top + r.height / 2 - r0.top) / k];
+    };
+    const spots = {fault: at('.faults select')};
+    for (const b of ['start', 'stop', 'reset', 'estop']) spots[b] = at(`.pb [data-b="${b}"]`);
+    for (const [name] of SUBSYSTEMS) spots[`sub:${name}`] = at(`.subs [data-sub="${name}"]`);
+    for (const m of ['default', 'ladder', 'io']) spots[`mode:${m}`] = at(`.tabs [data-mode="${m}"]`);
+    for (let i = 0; i < 3; i++) spots[`chute:${i}`] = at(`.rt [data-chute="${i}"]`);
+    cursorAt = makeCursor(spots);
+  };
+  measureSpots();
+  addEventListener('resize', measureSpots);
+
+  const poseOf = (name) => (name === 'hero' ? HERO : VIEWS[name]);
+  let applied = {}; // what the tour last pushed into the console and station, to touch them only on change
+  const applyTour = (tt) => {
+    // the rung marker goes first when it clears (a rebuild would re-scroll to it) and last when it is set
+    const rung = tt.step?.rungId ?? null;
+    const markRung = () => {
+      if (applied.rung === rung) return;
+      applied.rung = rung;
+      con.setStepCursor(tt.step);
+    };
+    if (rung === null) markRung();
+    if (applied.mode !== tt.mode) {
+      applied.mode = tt.mode;
+      ui.dataset.mode = tt.mode;
+      setModeView(tt.mode);
+    }
+    if (applied.sub !== tt.subsystem) {
+      applied.sub = tt.subsystem;
+      station.isolate(tt.subsystem);
+      con.setSubsystem(tt.subsystem);
+    }
+    if (applied.cut !== tt.cut) {
+      applied.cut = tt.cut;
+      station.setCutaway(tt.cut);
+    }
+    markRung();
+    const A = poseOf(tt.cam.from);
+    const B = poseOf(tt.cam.to);
+    for (const key of Object.keys(cam)) cam[key] = A[key] + (B[key] - A[key]) * tt.cam.k;
+    if (capEl.textContent !== (tt.caption ?? '')) capEl.textContent = tt.caption ?? '';
+    capEl.style.opacity = tt.caption ? ss(0, 0.25, tt.captionAge).toFixed(3) : '0';
+    const c = tt.cursor;
+    if (c) {
+      curEl.style.transform = `translate(${(c.x - 3).toFixed(1)}px, ${(c.y - 2).toFixed(1)}px) scale(${c.press ? 0.88 : 1})`;
+      ringEl.style.left = `${c.ringX}px`;
+      ringEl.style.top = `${c.ringY}px`;
+      ringEl.style.opacity = (c.ring * 0.85).toFixed(3);
+      ringEl.style.transform = `scale(${(0.35 + 0.9 * (1 - c.ring)).toFixed(3)})`;
+    }
+  };
+  const paintChip = () => {
+    ui.classList.toggle('live', !tour);
+    chipEl.classList.toggle('on', tour);
+    chipEl.innerHTML = tour ? '<i></i>RECORRIDO AUTOMÁTICO · tocá para tomar el control' : '▶ RETOMAR RECORRIDO';
+  };
+  const startTour = () => {
+    tour = true;
+    tourClock = 0;
+    applied = {};
+    tween = null;
+    finishStep();
+    lastInput = performance.now();
+    paintChip();
+  };
+  // snap: the input landed on the 3D view, where an orbit or zoom starts from the hero view at once
+  const takeOver = (snap) => {
+    tour = false;
+    live = createSim(SIM_OPTS); // stopped: the visitor starts it
+    pressedAt.clear();
+    pendingRelease.clear();
+    finishStep();
+    setModeView('default');
+    con.setSubsystem(null);
+    station.isolate(null);
+    station.setCutaway(false);
+    if (snap) {
+      Object.assign(cam, HERO);
+      tween = null;
+    } else flyTo(HERO);
+    con.update(live); // the console's E-stop toggle reads the last state it was given
+    paintChip();
+  };
+
+  if (tour) paintChip();
+  else {
+    if (q.get('iso')) station.isolate(q.get('iso'));
+    if (q.has('cut')) station.setCutaway(true);
+    if (q.get('mode')) setModeView(q.get('mode'));
+    if (q.get('sub')) con.setSubsystem(q.get('sub'));
+    paintChip();
   }
 
   // ------------------------------------------------------------------------------------------ console -> sim
@@ -292,46 +378,78 @@ export function runLive() {
     canvas.addEventListener('dblclick', () => flyTo(HERO));
   }
 
+  // ------------------------------------------------------------------------------------------ input -> takeover
+  if (!RENDER) {
+    const touch = (e) => {
+      lastInput = performance.now();
+      if (tour && !e.target.closest?.('.tchip')) takeOver(e.target === canvas);
+    };
+    addEventListener('pointerdown', touch, true);
+    addEventListener('wheel', touch, {capture: true, passive: true});
+    addEventListener('keydown', touch, true);
+    addEventListener('pointermove', () => (lastInput = performance.now()), {passive: true});
+    chipEl.addEventListener('pointerdown', () => {
+      if (tour) takeOver(false);
+      else startTour();
+    });
+  }
+
   // ------------------------------------------------------------------------------------------ frame
   let drawn = 0;
-  const draw = () => {
-    const sim = current();
-    con.update(sim);
+  const draw = (state) => {
+    shown = state;
+    con.update(state);
     if (canvas.classList.contains('dim') && drawn++ % 3) return;
-    station.update(sim);
+    station.update(state);
     stage.frame(cam);
+  };
+  const drawTour = (t) => {
+    const tt = tourAt(t, cursorAt);
+    applyTour(tt);
+    draw(tt.frame);
   };
 
   window.DURATION = DURATION;
   window.FPS = 60;
   window.STATION = station;
   window.CONSOLE = con;
-  window.LIVE = live;
+  Object.defineProperty(window, 'LIVE', {get: () => live});
   window.seek = (t) => {
-    const ms = Math.round(t * 1000);
-    runner ??= makeRunner();
-    if (ms < runner.clock) runner = makeRunner();
-    runner.advanceBy(ms - runner.clock);
+    if (!tour) {
+      tour = true;
+      applied = {};
+      paintChip();
+    }
+    measureSpots();
+    tourClock = clamp(t, 0, DURATION);
     drawn = 0;
-    draw();
+    drawTour(tourClock);
   };
-  window.SIMSTATE = () => current();
+  window.SIMSTATE = () => (tour ? shown : live);
 
   // warmComposer is async: the first frame waits for it
   const ready = warmComposer(stage.renderer, stage.composer, stage.scene, stage.camera);
   ready.then(() => {
-    if (RENDER) return draw();
+    if (RENDER) return window.seek(0);
+    measureSpots();
     let last = performance.now();
     let win = {t0: last, sum: 0, n: 0, skip: 8};
     const loop = (now) => {
       const dt = Math.min(100, now - last); // hitch / hidden tab: at most 100 ms of sim per frame
       const ft = now - last;
       last = now;
-      if (!paused) advance(live, dt * speed);
-      flushReleases();
-      stepTween(now);
-      paintStep(now);
-      draw();
+      if (tour) {
+        tourClock += dt / 1000;
+        if (tourClock >= DURATION) tourClock -= DURATION; // the tour loops
+        drawTour(tourClock);
+      } else {
+        if (!paused) advance(live, dt * speed);
+        flushReleases();
+        stepTween(now);
+        paintStep(now);
+        draw(live);
+        if (now - lastInput > IDLE_MS) startTour();
+      }
       // quality: mean frame time over 2 s above 20 ms -> one tier down, never back up
       if (win.skip > 0) win.skip--;
       else if (ft < 250) {
