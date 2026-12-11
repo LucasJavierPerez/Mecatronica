@@ -23,6 +23,9 @@ const STEP_MS = 1200;
 const STEP_PHASES = [['read', 0.25], ['exec', 0.75], ['write', 1]]; // phase ends as fractions of STEP_MS
 const CAM_MS = 900;
 const IDLE_DEFAULT_MS = 25000; // no input for this long: back to the tour
+const MIN_FRAME_MS = 1000 / 60 - 1; // frame cap: at most 60 renders per second, also on 120 Hz screens
+const STILL_MS = 600; // paused, no tween, no step and no input for this long: stop redrawing an unchanging scene
+const DEFAULT_TIER = 1; // mid quality by default (classroom PCs); ?tier=0 for the full-quality look
 const SLOW_FRAME_MS = 24; // mean frame time above this for 2 s drops one quality tier (20 ms would be exactly 50 Hz)
 const MIN_HOLD_SCANS = 2; // a pushbutton stays down at least this many scans so a quick click is never missed
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
@@ -127,7 +130,7 @@ export function runLive() {
   };
 
   // ------------------------------------------------------------------------------------------ quality + scaling
-  let tier = RENDER ? 0 : num('tier', matchMedia('(pointer: coarse)').matches || Math.min(innerWidth, innerHeight) < 700 ? 2 : 0);
+  let tier = RENDER ? 0 : num('tier', matchMedia('(pointer: coarse)').matches || Math.min(innerWidth, innerHeight) < 700 ? 2 : DEFAULT_TIER);
   tier = clamp(tier, 0, TIERS.length - 1);
   const fit = () => {
     const w = innerWidth;
@@ -143,6 +146,7 @@ export function runLive() {
   stage.setTier(tier);
   fit();
   addEventListener('resize', fit);
+  addEventListener('resize', () => (lastInput = performance.now())); // a paused scene must redraw at the new size
 
   // what the console and station show now, for the callouts (they belong to the plain default view)
   const view = {sub: null, mode: 'default'};
@@ -480,9 +484,12 @@ export function runLive() {
     let last = performance.now();
     let win = {t0: last, sum: 0, n: 0, skip: 8};
     const loop = (now) => {
+      requestAnimationFrame(loop);
+      if (now - last < MIN_FRAME_MS) return;
       const dt = Math.min(100, now - last); // hitch / hidden tab: at most 100 ms of sim per frame
       const ft = now - last;
       last = now;
+      let still = false;
       if (tour) {
         tourClock += dt / 1000;
         if (tourClock >= DURATION) tourClock -= DURATION; // the tour loops
@@ -492,12 +499,13 @@ export function runLive() {
         flushReleases();
         stepTween(now);
         paintStep(now);
-        draw(live);
+        still = paused && !tween && !stepAnim && now - lastInput > STILL_MS;
+        if (!still) draw(live);
         if (!paused && now - lastInput > IDLE_MS) startTour();
       }
       // quality: mean frame time over 2 s above SLOW_FRAME_MS -> one tier down, never back up
       if (win.skip > 0) win.skip--;
-      else if (ft < 250) {
+      else if (ft < 250 && !still) {
         win.sum += ft;
         win.n++;
       }
@@ -509,7 +517,6 @@ export function runLive() {
           win = {t0: now, sum: 0, n: 0, skip: 8};
         } else win = {t0: now, sum: 0, n: 0, skip: 0};
       }
-      requestAnimationFrame(loop);
     };
     requestAnimationFrame(loop);
   }).catch((err) => {
