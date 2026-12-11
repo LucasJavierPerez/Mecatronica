@@ -1,0 +1,157 @@
+// The sorting-station ladder program, as data for the interpreter in plc.js.
+// Rungs run top to bottom every scan, so the order below matters and is part
+// of the design (comments say where). Comments are Spanish: they are shown to
+// students above each rung.
+
+import { ADDR } from './io.js';
+import { P, D } from './params.js';
+
+const A = ADDR;
+const DB = 'DB_Seguimiento';
+
+// Memory map. M0.x = states, M1.x = edge memories of P contacts.
+export const MEM = Object.freeze({
+  M_RUN: 'M0.0',
+  M_FAULT: 'M0.1',
+  M_FULL: 'M0.2',
+  M_ESTOP: 'M0.3',
+  M_ENC: 'M0.4', // one-scan pulse: "encoder edge happened in this scan"
+  EDGE_ENC: 'M1.0',
+  EDGE_IDENT: 'M1.1',
+  EDGE_C1: 'M1.2',
+  EDGE_C2: 'M1.3',
+  EDGE_C3: 'M1.4',
+});
+
+// Spanish descriptions for the UI (memory bits, timers, counters).
+export const MEM_DESC = Object.freeze({
+  [MEM.M_RUN]: 'Marcha (memoria de autorretención)',
+  [MEM.M_FAULT]: 'Falla enclavada (watchdog)',
+  [MEM.M_FULL]: 'Alguna rampa llena',
+  [MEM.M_ESTOP]: 'Emergencia enclavada',
+  [MEM.M_ENC]: 'Pulso de un scan: flanco del encoder',
+  [MEM.EDGE_ENC]: 'Memoria de flanco del encoder (I1.7)',
+  [MEM.EDGE_IDENT]: 'Memoria de flanco del fin de asentamiento',
+  [MEM.EDGE_C1]: 'Memoria de flanco: desviador 1 extendido',
+  [MEM.EDGE_C2]: 'Memoria de flanco: desviador 2 extendido',
+  [MEM.EDGE_C3]: 'Memoria de flanco: sensor de salida',
+  T_gap: 'Temporizador: separación entre piezas',
+  T_settle: 'Temporizador: asentamiento bajo los sensores',
+  T_wd: 'Temporizador: watchdog de cilindros',
+  C1: 'Contador: rampa 1 (metálicas)',
+  C2: 'Contador: rampa 2 (rojas)',
+  C3: 'Contador: rampa 3 (negras)',
+});
+
+const { M_RUN, M_FAULT, M_FULL, M_ESTOP, M_ENC } = MEM;
+const no = (addr) => ({ no: addr });
+const nc = (addr) => ({ nc: addr });
+const s = (...n) => ({ s: n });
+const p = (...n) => ({ p: n });
+const rung = (id, comment, net, ...out) => ({ id, comment, net, out });
+
+export const PROGRAM = [
+  rung('estop_set',
+    'Emergencia: el pulsador es NC, así que en reposo I0.2 vale 1 y al pulsarlo vale 0. Por eso se programa un contacto NA: cuando I0.2 = 0 se enclava M_ESTOP.',
+    nc(A.ESTOP), { set: M_ESTOP }),
+  rung('estop_reset',
+    'Solo RESET libera la emergencia, y únicamente con la seta ya rearmada (I0.2 = 1). Soltar la seta sola no rearma nada.',
+    s(no(A.RESET), no(A.ESTOP)), { reset: M_ESTOP }),
+
+  rung('watchdog',
+    'Vigilancia: si una orden de extender está activa y el reed de extendido no llega en 1 s (cilindro trabado), el temporizador T_wd vence.',
+    p(
+      s(no(A.D1_EXTEND), nc(A.D1_EXT)),
+      s(no(A.D2_EXTEND), nc(A.D2_EXT)),
+      s(no(A.EJECTOR), nc(A.EJ_EXT)),
+    ),
+    { ton: 'T_wd', pt: P.watchdogMs }),
+  rung('fault_set',
+    'Falla: al vencer el watchdog se enclava M_FAULT. Detiene la marcha, pero no anula las órdenes de los cilindros, así el watchdog sigue midiendo.',
+    no('T_wd'), { set: M_FAULT }),
+  rung('fault_reset',
+    'RESET borra la falla solo si la seta está rearmada y el watchdog ya no vence, es decir, si la causa desapareció.',
+    s(no(A.RESET), no(A.ESTOP), nc('T_wd')), { reset: M_FAULT }),
+
+  rung('run',
+    'Marcha con autorretención: (START o M_RUN) y STOP y seta. STOP e I0.2 son NC: en reposo valen 1, por eso van como contactos NA. Bloquea M_ESTOP y M_FAULT.',
+    s(p(no(A.START), no(M_RUN)), no(A.STOP), no(A.ESTOP), nc(M_ESTOP), nc(M_FAULT)),
+    { coil: M_RUN }),
+
+  rung('count_c1',
+    'Rampa 1: cada flanco ascendente del reed de extendido del desviador 1 cuenta una pieza metálica. RESET pone el contador a cero.',
+    { pos: A.D1_EXT, mem: MEM.EDGE_C1 }, { ctu: 'C1', pv: P.chuteFull, r: A.RESET }),
+  rung('count_c2',
+    'Rampa 2: igual, con el reed de extendido del desviador 2 (piezas rojas).',
+    { pos: A.D2_EXT, mem: MEM.EDGE_C2 }, { ctu: 'C2', pv: P.chuteFull, r: A.RESET }),
+  rung('count_c3',
+    'Rampa 3: cuenta con el sensor de salida las piezas negras que llegan al final de la cinta.',
+    { pos: A.EXIT, mem: MEM.EDGE_C3 }, { ctu: 'C3', pv: P.chuteFull, r: A.RESET }),
+  rung('full',
+    'Rampa llena: si cualquiera de los tres contadores llegó al valor preestablecido, M_FULL = 1.',
+    p(no('C1'), no('C2'), no('C3')), { coil: M_FULL }),
+
+  rung('belt',
+    'Cinta: gira mientras haya marcha y ninguna rampa llena.',
+    s(no(M_RUN), nc(M_FULL)), { coil: A.BELT }),
+
+  rung('feed_gap',
+    'Separación: el temporizador T_gap (1,5 s) cuenta con la marcha activa, el expulsor retraído y sin orden de expulsar. Fija la distancia entre piezas.',
+    s(no(M_RUN), nc(A.EJECTOR), no(A.EJ_RET)), { ton: 'T_gap', pt: P.feedGapMs }),
+  rung('feed_set',
+    'Alimentador: se ordena expulsar cuando hay marcha, rampas libres, separación cumplida, almacén con piezas, expulsor retraído y la entrada de la cinta libre (S1 = 0).',
+    s(no(M_RUN), nc(M_FULL), no('T_gap'), no(A.MAG_NOT_EMPTY), no(A.EJ_RET), nc(A.S1_PRESENT)),
+    { set: A.EJECTOR }),
+  rung('feed_reset',
+    'La orden del expulsor se borra al llegar al reed de extendido, o si se pierde la marcha (falla, parada o emergencia). El resorte lo devuelve.',
+    p(no(A.EJ_EXT), nc(M_RUN)), { reset: A.EJECTOR }),
+
+  rung('track_shift',
+    'Seguimiento: en cada flanco ascendente del encoder (I1.7, un pulso cada 20 mm) se desplaza el registro DB_Seguimiento una celda. M_ENC dura un solo scan y avisa a los desviadores, que van más abajo para leer el registro ya desplazado.',
+    { pos: A.ENCODER, mem: MEM.EDGE_ENC },
+    { call: 'shift', db: DB, len: P.regLen }, { coil: M_ENC }),
+
+  rung('ident_settle',
+    'Identificación: con S1 activo corre 50 ms (T_settle) para que la pieza quede completa bajo S1, S2 y S3 antes de leer.',
+    no(A.S1_PRESENT), { ton: 'T_settle', pt: P.settleMs }),
+  rung('ident_write',
+    'Al cumplirse T_settle (flanco) se escribe la clase de la pieza en la celda 0: presente, metálica (S2) y roja (S3). Va después del desplazamiento para que la celda 0 quede intacta en este scan.',
+    { pos: 'T_settle', mem: MEM.EDGE_IDENT },
+    { write: { db: DB, index: 0, fields: { present: true, metal: A.S2_METAL, red: A.S3_RED } } }),
+
+  rung('d1_set',
+    `Desviador 1: en el pulso del encoder, si la celda ${D.div1Cell} tiene una pieza metálica, se ordena extender (Q0.2). Lee la celda ${D.div1Cell} = (200 - 60) / 20.`,
+    s(no(M_ENC), no(`${DB}.present[${D.div1Cell}]`), no(`${DB}.metal[${D.div1Cell}]`)),
+    { set: A.D1_EXTEND }),
+  rung('d1_reset',
+    'La orden se borra al llegar al reed de extendido (I1.3), o con emergencia: en emergencia el cilindro se queda donde está.',
+    p(no(A.D1_EXT), no(M_ESTOP)), { reset: A.D1_EXTEND }),
+  rung('d1_retract',
+    'Retroceso del desviador 1: Q0.3 empuja hacia atrás mientras no haya orden de extender, no esté en el reed de retraído y no haya emergencia.',
+    s(nc(A.D1_EXTEND), nc(A.D1_RET), nc(M_ESTOP)), { coil: A.D1_RETRACT }),
+
+  rung('d2_set',
+    `Desviador 2: en el pulso del encoder, si la celda ${D.div2Cell} tiene una pieza roja y no metálica, se ordena extender (Q0.4). Lee la celda ${D.div2Cell} = (280 - 60) / 20.`,
+    s(no(M_ENC), no(`${DB}.present[${D.div2Cell}]`), no(`${DB}.red[${D.div2Cell}]`), nc(`${DB}.metal[${D.div2Cell}]`)),
+    { set: A.D2_EXTEND }),
+  rung('d2_reset',
+    'La orden se borra al llegar al reed de extendido (I1.5), o con emergencia.',
+    p(no(A.D2_EXT), no(M_ESTOP)), { reset: A.D2_EXTEND }),
+  rung('d2_retract',
+    'Retroceso del desviador 2, igual que el 1 con Q0.4 e I1.4.',
+    s(nc(A.D2_EXTEND), nc(A.D2_RET), nc(M_ESTOP)), { coil: A.D2_RETRACT }),
+
+  rung('lamp_run', 'Lámpara verde: en marcha.', no(M_RUN), { coil: A.LAMP_RUN }),
+  rung('lamp_fault', 'Lámpara roja: falla o emergencia.', p(no(M_FAULT), no(M_ESTOP)), { coil: A.LAMP_FAULT }),
+  rung('lamp_full', 'Lámpara ámbar: alguna rampa llena.', no(M_FULL), { coil: A.LAMP_FULL }),
+];
+
+export const SUBSYSTEM_RUNGS = Object.freeze({
+  arranque: ['estop_set', 'estop_reset', 'watchdog', 'fault_set', 'fault_reset', 'run', 'belt', 'lamp_run', 'lamp_fault'],
+  alimentador: ['feed_gap', 'feed_set', 'feed_reset'],
+  sensores: ['ident_settle', 'ident_write'],
+  memoria: ['track_shift'],
+  desviadores: ['d1_set', 'd1_reset', 'd1_retract', 'd2_set', 'd2_reset', 'd2_retract'],
+  contadores: ['count_c1', 'count_c2', 'count_c3', 'full', 'lamp_full'],
+  scan: 'all',
+});

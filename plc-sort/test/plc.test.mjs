@@ -154,3 +154,13 @@ test('trace: self-holding rung, START pressed, first scan', () => {
   assert.equal(t['r1.o0'], true, 'coil');
   assert.equal(plc.program[0].net.s[0].p[0].key, 'r1.n0.n0');
 });
+
+test('cloned plc does not count a spurious edge with the enable held high', () => {
+  const rungs = [{ id: 'c', comment: '', net: { no: 'I0.0' }, out: [{ ctu: 'C1', pv: 5, r: 'I0.3' }] }];
+  const plc = createPlc(rungs);
+  scan(plc, { 'I0.0': true }, 10);
+  assert.equal(plc.C.C1.cv, 1);
+  const copy = structuredClone(plc);
+  scan(copy, { 'I0.0': true }, 10);
+  assert.equal(copy.C.C1.cv, 1);
+});

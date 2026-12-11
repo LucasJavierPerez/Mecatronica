@@ -36,9 +36,8 @@ export function createPlc(program, opts = {}) {
   for (const o of outs) {
     if (o.ton) plc.T[o.ton] = { in: false, et: 0, q: false, pt: o.pt };
     if (o.ctu) {
-      const c = { cv: 0, q: false, pv: o.pv };
-      Object.defineProperty(c, 'prevEn', { value: false, writable: true, enumerable: false });
-      plc.C[o.ctu] = c;
+      // prevEn is an ordinary field so it survives structuredClone.
+      plc.C[o.ctu] = { cv: 0, q: false, pv: o.pv, prevEn: false };
     }
   }
   return plc;
