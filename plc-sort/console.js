@@ -7,7 +7,8 @@
 import {INPUTS, OUTPUTS} from './io.js';
 import {createPlc} from './plc.js';
 import {PROGRAM, SUBSYSTEM_RUNGS, MEM, MEM_DESC} from './program.js';
-import {D} from './params.js';
+import {D, P} from './params.js';
+import {ADDR as A} from './io.js';
 import {COL} from './stage.js';
 
 export const SUBSYSTEMS = [
@@ -259,6 +260,7 @@ export function createConsole(app) {
   let mode = 'default';
   let subsystem = null;
   let last = null; // last state, to repaint after a rebuild and for the E-stop toggle
+  let autoLadder = false; // the Ciclo de scan button put the console in Ladder mode by itself
   let stepCursor = null; // {phase, rungId} while a single-scan (Paso) animation plays; overrides the strip phase
 
   const root = h(`<div class="plc" data-mode="default"></div>`);
@@ -292,6 +294,7 @@ export function createConsole(app) {
   top.querySelector('.tabs').addEventListener('click', (e) => {
     const k = e.target.dataset?.mode;
     if (k) {
+      autoLadder = false;
       setMode(k);
       emit('mode', k);
     }
@@ -302,9 +305,7 @@ export function createConsole(app) {
     emit('speed', v);
   });
   pauseBtn.addEventListener('click', () => {
-    paused = !paused;
-    pauseBtn.textContent = paused ? 'Reanudar' : 'Pausa';
-    pauseBtn.classList.toggle('sel', paused);
+    setPaused(!paused);
     emit('pause', paused);
   });
   top.querySelector('.step').addEventListener('click', () => emit('step'));
@@ -322,6 +323,16 @@ export function createConsole(app) {
     const next = subsystem === k ? null : k;
     setSubsystem(next);
     emit('subsystem', next);
+    // Ciclo de scan: the ladder takes the screen (and Paso is suggested by the hint); leaving it hands the screen back
+    if (next === 'scan' && mode !== 'ladder') {
+      autoLadder = true;
+      setMode('ladder');
+      emit('mode', 'ladder');
+    } else if (next !== 'scan' && autoLadder) {
+      autoLadder = false;
+      setMode('default');
+      emit('mode', 'default');
+    }
   });
 
   // ---- pushbutton box
@@ -398,6 +409,32 @@ export function createConsole(app) {
   reg.querySelectorAll('i.c').forEach((c) => {
     (regCells[c.dataset.f] ??= [])[Number(c.dataset.i)] = c;
   });
+
+  // ---- Desviadores: the 5/2 valve of each diverter, its two solenoids live, and the force the cylinder develops
+  const bar = P.cyl.pressure * 10; // MPa -> bar
+  const valveSvg = (n, ext, ret) => `
+    <div class="vv" data-v="${n}">
+      <b>Desviador ${n}</b>
+      <svg viewBox="0 0 310 80" width="310" height="80">
+        <g class="sol" data-q="${ext}"><rect x="2" y="16" width="30" height="40" rx="2"/><path d="M8 50 L26 22"/></g>
+        <g class="sq" data-pos="ext"><rect x="34" y="16" width="44" height="40"/><path d="M44 50 V22 M44 22 l-4 7 M44 22 l4 7 M68 22 V50 M68 50 l-4 -7 M68 50 l4 -7"/></g>
+        <g class="sq" data-pos="ret"><rect x="78" y="16" width="44" height="40"/><path d="M86 50 L114 22 M114 22 l-8 2 M114 22 l-2 8 M86 22 L114 50 M114 50 l-8 -2 M114 50 l-2 -8"/></g>
+        <g class="sol" data-q="${ret}"><rect x="124" y="16" width="30" height="40" rx="2"/><path d="M130 50 L148 22"/></g>
+        <path class="pt" d="M44 16 V8 M68 16 V8 M88 56 V66 M112 56 V66 M56 56 V66"/>
+        <text x="44" y="7" text-anchor="middle">4</text><text x="68" y="7" text-anchor="middle">2</text>
+        <text x="56" y="78" text-anchor="middle">1</text><text x="88" y="78" text-anchor="middle">5</text><text x="112" y="78" text-anchor="middle">3</text>
+        <text class="ql" x="168" y="30">Extender ${ext}</text><text class="ql" x="168" y="52">Retraer ${ret}</text>
+      </svg>
+    </div>`;
+  const valves = panel('valves', 'Válvula 5/2 de cada desviador', `
+    <div class="vr">${valveSvg(1, A.D1_EXTEND, A.D1_RETRACT)}${valveSvg(2, A.D2_EXTEND, A.D2_RETRACT)}</div>
+    <p class="vf"><b>${bar} bar</b> · F = <b>${Math.round(D.cylForceN)} N</b> por cilindro (P · A, Ø${P.cyl.bore} mm)</p>`);
+  const solEls = [...valves.querySelectorAll('.sol')].map((g) => ({g, addr: g.dataset.q}));
+  const sqEls = [...valves.querySelectorAll('.vv')].map((v) => ({
+    ext: v.querySelector('[data-pos="ext"]'), ret: v.querySelector('[data-pos="ret"]'),
+    qe: v.querySelectorAll('.sol')[0].dataset.q, qr: v.querySelectorAll('.sol')[1].dataset.q,
+  }));
+  const hint = panel('hint', '', 'Ciclo de scan: tocá <b>Paso</b> para avanzar un solo ciclo y ver cómo se leen las entradas, se ejecuta el programa y se escriben las salidas.');
 
   // ---- I/O mini table (default view): LED chips
   const chipEls = new Map();
@@ -493,6 +530,7 @@ export function createConsole(app) {
   }
   function setSubsystem(name) {
     subsystem = name ?? null;
+    root.dataset.sub = subsystem ?? '';
     subs.querySelectorAll('button').forEach((b) => b.classList.toggle('sel', b.dataset.sub === subsystem));
     rebuildLadder();
   }
@@ -517,7 +555,7 @@ export function createConsole(app) {
       buttons: state.plant?.buttons ?? state.buttons ?? {},
       t: state.t ?? 0,
     };
-    for (const p of phEls) setCls(p, 'on', p.dataset.ph === (stepCursor ? stepCursor.phase : s.phase));
+    paintPhases(s.phase);
     setText(scanN[0], String(state.scans ?? Math.round(s.t / 10)));
     setText(scanN[1], (s.t / 1000).toFixed(2).replace('.', ','));
     for (const [k, el] of Object.entries(pbEls)) setCls(el, 'on', !!s.buttons[k]);
@@ -538,6 +576,14 @@ export function createConsole(app) {
             else setCls(d.el, 'on', d.q(s));
           }
         }
+      }
+    }
+    if (mode === 'default' && subsystem === 'desviadores') {
+      for (const {g, addr} of solEls) setCls(g, 'on', !!s.Q[addr]);
+      for (const v of sqEls) {
+        const e = !!s.Q[v.qe], r = !!s.Q[v.qr];
+        setCls(v.ext, 'on', e && !r);
+        setCls(v.ret, 'on', r && !e);
       }
     }
     if (mode === 'default') {
@@ -606,12 +652,19 @@ export function createConsole(app) {
       const top = el.offsetTop - ladScroll.offsetTop;
       if (top < ladScroll.scrollTop || top + el.offsetHeight > ladScroll.scrollTop + ladScroll.clientHeight) ladScroll.scrollTop = top;
     }
-    for (const p of phEls) setCls(p, 'on', stepCursor ? p.dataset.ph === stepCursor.phase : p.dataset.ph === (last?.phase ?? last?.scanPhase));
+    paintPhases(last?.phase ?? last?.scanPhase);
+  }
+  // A running PLC cycles read -> execute -> write far faster than the eye: while it runs freely all three phases
+  // stay lit (the loop never stops). Paso, or a pause, shows the one phase the scan is in.
+  function paintPhases(simPhase) {
+    const free = !stepCursor && !paused;
+    for (const p of phEls) setCls(p, 'on', free || p.dataset.ph === (stepCursor ? stepCursor.phase : simPhase));
   }
   function setPaused(v) {
     paused = !!v;
     pauseBtn.textContent = paused ? 'Reanudar' : 'Pausa';
     pauseBtn.classList.toggle('sel', paused);
+    paintPhases(last?.phase ?? last?.scanPhase);
   }
 
   setMode('default');

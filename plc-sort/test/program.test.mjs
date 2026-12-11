@@ -231,3 +231,7 @@ test('rung comments, ids and subsystem map', () => {
     for (const id of list) assert.ok(ids.has(id), `${k}: ${id}`);
   }
 });
+
+test('the Memoria subsystem lists the identification write and both diverter set rungs', () => {
+  for (const id of ['track_shift', 'ident_write', 'd1_set', 'd2_set']) assert.ok(SUBSYSTEM_RUNGS.memoria.includes(id), id);
+});

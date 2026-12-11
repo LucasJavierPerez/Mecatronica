@@ -74,6 +74,10 @@ export const G = deepFreeze({
   magPlate: { w: 52, t: 6, d: 46, railT: 5, railLen: 24, railBack: 10, stopH: 12, stopT: 3, stopGap: 6 },
   // sensor gantry: crossbar top above the belt, sensor face height, hanging pair offset, body/tip radii and lengths
   gantry: { top: 95, faceY: 40, pitch: 8, r: 6, tipR: 6.4, tipLen: 8, plugR: 1.6, plugLen: 8, sideR: 9, sideTipR: 9.4, sideTipLen: 8, sideAxisY: 12, gap: 4 },
+  // translucent detection beams (S1/S2/S3/exit): radius where the beam meets the belt, the same across the belt for S1
+  beam: { reach: 14 },
+  // tracking-register markers above the belt: cone radius, height, gap between the cone tip and the part top
+  mark: { r: 7, h: 12, lift: 3 },
   exitSensor: { inset: 5, offZ: 14, upright: 30, r: 7, tipR: 7.4, tipLen: 6, axisY: 12, gap: 4 },
   tube: { r: 1.8, lifts: [44, 46, 52, 58, 64], portY: 8, startZ: 6, portAbove: 4.5 },
   panel: {
@@ -82,4 +86,14 @@ export const G = deepFreeze({
     // pushbutton layout on the face (mm from its centre) and button radii; plunger travel when pressed
     btn: { y: -14, r: 11, travel: 3, start: -66, stop: -26, reset: 14, estop: 58, estopR: 17, estopTravel: 6, lampR: 8, lampY: 34, lampX: [-50, 0, 50] },
   },
+});
+
+// Callout labels with leader lines over the 3D view (layout px of the 1600 x 900 console grid).
+export const CALLOUT = deepFreeze({
+  region: { x0: 300, x1: 930, y0: 108, y1: 520 }, // where labels may sit: inside the free area, clear of the top chip and caption
+  charW: 8.6, padX: 16, h: 26, // label box estimate from its text length (14 px bold)
+  dists: [44, 78, 120], // gaps between anchor and label tried in turn
+  turns: [0, 0.7, -0.7, 1.4, -1.4, 2.1, -2.1, Math.PI], // direction turns (rad) tried at each gap, around the outward direction
+  gap: 6, // clearance kept between labels, and from labels to anchors (px)
+  heroTol: 0.03, // how close to the hero camera the view must be for the labels to show
 });

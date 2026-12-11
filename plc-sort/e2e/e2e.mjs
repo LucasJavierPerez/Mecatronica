@@ -75,8 +75,20 @@ await idle.goto(`file://${file}?tier=2&idle=3000`);
 await idle.waitForFunction(() => document.querySelector('.tchip')?.textContent.includes('RECORRIDO AUTOMÁTICO'));
 await idle.click('.tchip');
 if (!(await chipText(idle)).includes('RETOMAR')) fail('chip click did not take over');
+await idle.click('button[data-b="start"]');
+await idle.waitForFunction(() => window.LIVE.plc.M['M0.0'] === true);
+await idle.click('button.pause'); // paused: the idle return must not fire
+await idle.waitForTimeout(4500);
+if (!(await chipText(idle)).includes('RETOMAR')) fail('the tour came back while the sim was paused');
+await idle.click('button.pause'); // resume
+const scansBefore = await idle.evaluate(() => window.LIVE.scans);
 await idle.waitForFunction(() => document.querySelector('.tchip')?.textContent.includes('RECORRIDO AUTOMÁTICO'));
-console.log('idle: tour is back after quiet hands');
+console.log('idle: tour is back after quiet hands (and not while paused)');
+// the teacher's session survives the tour: taking over again resumes the same sim, MARCHA still latched
+await idle.click('.tchip');
+const resumed = await idle.evaluate(() => ({scans: window.LIVE.scans, run: window.LIVE.plc.M['M0.0']}));
+if (resumed.scans < scansBefore || resumed.run !== true) fail(`live session lost across the tour: ${JSON.stringify(resumed)} vs ${scansBefore} scans`);
+console.log('takeover resumes the live session');
 
 if (errors.length) fail(`page errors: ${errors.join(' | ')}`);
 await browser.close();

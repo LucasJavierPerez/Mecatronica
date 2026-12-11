@@ -16,12 +16,13 @@
 import * as THREE from 'three';
 import {ADDR as A} from './io.js';
 import {G, P} from './params.js';
+import {COL} from './stage.js';
 
 const V3 = THREE.Vector3;
 const HALF = P.part.d / 2;
 const HB = G.beltTop;
 const L = P.belt.length;
-const ACCENT = '#e3562a';
+const ACCENT = COL.accent; // one accent colour for the whole page: the energised element
 const clamp01 = (x) => Math.min(1, Math.max(0, x));
 const smooth = (x) => {
   const u = clamp01(x);
@@ -30,6 +31,7 @@ const smooth = (x) => {
 const TAN = Math.tan(G.chute.slope);
 const SIN = Math.sin(G.chute.slope);
 const COS = Math.cos(G.chute.slope);
+const COILS = [A.EJECTOR, A.D1_EXTEND, A.D1_RETRACT, A.D2_EXTEND, A.D2_RETRACT]; // order of the valve-island coil LEDs
 const SUBS = ['arranque', 'alimentador', 'sensores', 'memoria', 'desviadores', 'contadores', 'scan'];
 // which subsystems each part state belongs to when one is isolated
 const PART_SUBS = {
@@ -58,6 +60,7 @@ const DEC = Object.freeze({
   chuteLenPad: 28, chutePostFrac: [0.35, 0.97], chutePostInset: 8, chuteStep: 3,
   sensorSeg: 20, sensorSegS: 8, sensorLedLift: 18, sensorLedZ: 6.2, sideSeg: 24, sideLedDz: 8, exitLedDz: 4, exitLedLift: 8.5, sideLedLift: 11,
   sensorAnchorLift: 10,
+  beamSeg: 24, markSeg: 16,
   housingR: 8, lampT: 6, lampLift: 3, labelLift: 0.05, labelScale: 6,
   btnCollar: 3, btnCollarT: 4, btnCollarZ: 2, btnCap: 6, btnCapZ: 7, estopRing: 5, estopStemR: 5, estopStemH: 10, estopStemZ: 8, estopDomeZ: 12, estopDomeFlat: 0.55, btnSeg: 28, btnSegBig: 32, labelBelow: 31, lampLabelBelow: 13,
   partChamfer: 1.5, partRing: 6, partRingStep: 1, partRingDepth: 1.2, partSeg: 40,
@@ -84,6 +87,8 @@ const MAT = {
   chamberOn: new THREE.MeshStandardMaterial({color: ACCENT, transparent: true, opacity: 0.55, roughness: 0.6, depthWrite: false, side: THREE.DoubleSide}),
   chamberOff: new THREE.MeshStandardMaterial({color: '#9fb4c4', transparent: true, opacity: 0.35, roughness: 0.6, depthWrite: false, side: THREE.DoubleSide}),
   chamberHold: new THREE.MeshStandardMaterial({color: '#d9c58a', transparent: true, opacity: 0.45, roughness: 0.6, depthWrite: false, side: THREE.DoubleSide}),
+  beamOff: new THREE.MeshBasicMaterial({color: '#4f86b0', transparent: true, opacity: 0.24, depthWrite: false, side: THREE.DoubleSide}),
+  beamOn: new THREE.MeshBasicMaterial({color: ACCENT, transparent: true, opacity: 0.55, depthWrite: false, side: THREE.DoubleSide}),
   barrelCut: std('#a7adb3', {metalness: 0.9, roughness: 0.5, envMapIntensity: 0.6, side: THREE.DoubleSide}),
 };
 const GHOST = new THREE.MeshStandardMaterial({color: '#cfd2d6', transparent: true, opacity: 0.14, roughness: 1, depthWrite: false});
@@ -454,6 +459,24 @@ export function createStation(scene) {
   bar('z', gx, gTop - G.profile / 2, 0, 2 * G.sensorGantryZ + G.profile, senSub);
   for (const sz of [-1, 1]) box(G.feet.w, G.feet.t, G.feet.w, gx, G.feet.t / 2, sz * G.sensorGantryZ, MAT.dark, senSub);
   const sensorLed = {};
+  // detection beams live in their own group, shown only while the Sensores subsystem is isolated
+  const beams = new THREE.Group();
+  root.add(beams);
+  const beamMesh = {};
+  // cone from a sensor face straight down to the belt surface
+  const beamDown = (addr, x, yFace, r0) => {
+    const len = yFace - HB;
+    const m = put(new THREE.CylinderGeometry(r0, G.beam.reach, len, DEC.beamSeg, 1, true), MAT.beamOff, senSub, beams, false);
+    m.position.set(x, HB + len / 2, 0);
+    beamMesh[addr] = m;
+  };
+  // cone from a sensor face (at z = zFace) across the belt to its centre line
+  const beamAcross = (addr, x, y, zFace, r0) => {
+    const m = put(new THREE.CylinderGeometry(r0, G.beam.reach, zFace, DEC.beamSeg, 1, true), MAT.beamOff, senSub, beams, false);
+    m.rotation.x = Math.PI / 2; // the narrow end (the sensor face) looks out at +z
+    m.position.set(x, y, zFace / 2);
+    beamMesh[addr] = m;
+  };
   // vertical sensors hanging from the crossbar: inductive (S2), optical (S3)
   const hang = (sx, key, tint) => {
     const yFace = HB + GN.faceY;
@@ -486,7 +509,12 @@ export function createStation(scene) {
     cyl(XS.r, zBack - zFace, 'z', ex, HB + XS.axisY, (zBack + zFace) / 2, MAT.sensor, senSub, root, DEC.sensorSeg);
     cyl(XS.tipR, XS.tipLen, 'z', ex, HB + XS.axisY, zFace + XS.tipLen / 2, MAT.cap, senSub, root, DEC.sensorSeg);
     sensorLed[A.EXIT] = led(ex, HB + XS.axisY + DEC.exitLedLift, zBack - DEC.exitLedDz, senSub, root, DEC.ledM);
+    beamAcross(A.EXIT, ex, HB + XS.axisY, zFace, XS.tipR);
   }
+  // S1 / S2 / S3 beams: what each sensor looks at (lit when it reads 1)
+  beamAcross(A.S1_PRESENT, gx, HB + GN.sideAxisY, P.beltWidth / 2 + GN.gap, GN.sideTipR);
+  beamDown(A.S2_METAL, gx - GN.pitch, HB + GN.faceY, GN.tipR);
+  beamDown(A.S3_RED, gx + GN.pitch, HB + GN.faceY, GN.tipR);
 
   // ---------------------------------------------------------------------------------------- pushbutton box
   const PN = G.panel;
@@ -571,6 +599,22 @@ export function createStation(scene) {
   mkBtn('reset', '#2f6fd0');
   mkBtn('estop');
 
+  // ------------------------------------------------------------------------------- tracking register markers
+  // One small cone per register cell, hanging just above the belt at the cell's position (identX + pitch * n) and
+  // coloured by the class the PLC remembers, so a sensor fault that desyncs the register shows next to the real
+  // parts. Shown only while the Memoria subsystem is isolated.
+  const marks = new THREE.Group();
+  root.add(marks);
+  const markGeo = new THREE.ConeGeometry(G.mark.r, G.mark.h, DEC.markSeg);
+  markGeo.rotateX(Math.PI); // tip down
+  const markMeshes = Array.from({length: P.regLen}, (_, n) => {
+    const m = put(markGeo, MAT.blackPart, 'memoria', marks, false);
+    m.position.set(P.identX + P.encoderPitch * n, HB + P.part.h + G.mark.lift + G.mark.h / 2, 0);
+    m.visible = false;
+    return m;
+  });
+  const markClass = (db, n) => (!db.present[n] ? null : db.metal[n] ? 'metal' : db.red[n] ? 'red' : 'black');
+
   // ------------------------------------------------------------------------------------------------- parts
   const partGeo = (() => {
     const r = HALF;
@@ -635,6 +679,8 @@ export function createStation(scene) {
     chute3: mm(CH.slot0X + DEC.anchorSlot, HB - DEC.anchorChute, 0),
     panel: mm(PN.x, PN.postH + PN.h / 2, PN.z + DEC.anchorPanel),
     belt: mm(L / 2, HB, 0),
+    identZone: mm(P.identX, HB, 0),
+    diverter2Belt: mm(P.div2X, HB, 0),
     motor: mm(mX, drumY, MT.z),
     station: mm(L / 2, HB, 0),
   };
@@ -657,7 +703,16 @@ export function createStation(scene) {
     lightLed(motorLed, !!Q[A.BELT]);
     lightLed(magLed, !!I[A.MAG_NOT_EMPTY]);
     for (const [addr, m] of Object.entries(sensorLed)) lightLed(m, !!I[addr]);
-    for (let k = 0; k < 5; k++) lightLed(coilLeds[k], !!Q[['Q0.1', 'Q0.2', 'Q0.3', 'Q0.4', 'Q0.5'][k]]);
+    for (const [addr, m] of Object.entries(beamMesh)) setBase(m, I[addr] ? MAT.beamOn : MAT.beamOff);
+    for (let k = 0; k < 5; k++) lightLed(coilLeds[k], !!Q[COILS[k]]);
+
+    // classification register: one cone per occupied cell
+    const db = (state.plc ?? state).DB?.DB_Seguimiento;
+    markMeshes.forEach((m, n) => {
+      const cls = db ? markClass(db, n) : null;
+      m.visible = cls !== null;
+      if (cls !== null && m.userData.base !== PART_MAT[cls]) setBase(m, PART_MAT[cls]);
+    });
 
     // cylinders
     cylEj.setPos(cp.ejector);
@@ -737,8 +792,14 @@ export function createStation(scene) {
       m.userData.subs = subs;
       applyIso(m);
     }
+    const alive = new Set(parts.map((p) => p.id));
     for (const [id, m] of partMeshes) {
-      if (!seen.has(id) && m.visible) {
+      if (!alive.has(id)) {
+        // the part left the simulation (chute emptied): drop its mesh; geometry and materials are shared
+        root.remove(m);
+        meshes.splice(meshes.indexOf(m), 1);
+        partMeshes.delete(id);
+      } else if (!seen.has(id) && m.visible) {
         m.visible = false;
         if (m.userData.ghost) applyIso(m);
       }
@@ -750,6 +811,8 @@ export function createStation(scene) {
     isolate(name) {
       if (name !== null && !SUBS.includes(name)) throw new Error(`unknown subsystem ${name}`);
       iso = name;
+      beams.visible = name === 'sensores';
+      marks.visible = name === 'memoria';
       allIso();
     },
     setCutaway(b) {
@@ -761,6 +824,8 @@ export function createStation(scene) {
     cylinders,
     subsystems: SUBS,
   };
+  beams.visible = false;
+  marks.visible = false;
   allIso();
   return station;
 }

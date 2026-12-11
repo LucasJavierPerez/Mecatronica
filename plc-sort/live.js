@@ -14,6 +14,8 @@ import {createStage, TIERS} from './stage.js';
 import {createStation} from './station.js';
 import {advance, apply, createSim, stepScan} from './sim.js';
 import {SUBSYSTEMS, createConsole} from './console.js';
+import {createCallouts} from './callouts.js';
+import {CALLOUT} from './params.js';
 import {DURATION, SIM_OPTS, makeCursor, ss, tourAt} from './film.js';
 
 const LAYOUT = {w: 1600, h: 900, free: {x0: 290, x1: 940, y0: 64, y1: 600}}; // free area left by the console
@@ -108,7 +110,7 @@ export function runLive() {
     arranque: look([a.panel], 0.35, 0.3, 1.3),
     alimentador: look([a.magazine, a.ejector], -0.7, 0.5, 1.7),
     sensores: look([a.sensorS1, a.sensorS2, a.sensorS3, a.sensorExit], 0.5, 0.4, 1.6),
-    memoria: look([a.encoder], 0.5, 0.55, 0.9),
+    memoria: look([a.identZone, a.diverter2Belt], 0.45, 0.6, 1.5), // identification zone -> diverter 2: where the register lives
     desviadores: look([a.diverter1, a.diverter2, a.paddle1, a.paddle2, a.valves], -0.35, 0.55, 1.6),
     contadores: look([a.chute1, a.chute2, a.chute3], 0.55, 0.45, 2.2),
     scan: HERO,
@@ -142,7 +144,24 @@ export function runLive() {
   fit();
   addEventListener('resize', fit);
 
+  // what the console and station show now, for the callouts (they belong to the plain default view)
+  const view = {sub: null, mode: 'default'};
+  const setSub = (name) => {
+    view.sub = name;
+    con.setSubsystem(name);
+  };
+  const toLayout = (v) => {
+    const p = stage.project(v);
+    if (!p) return null;
+    const k = Math.min(innerWidth / LAYOUT.w, innerHeight / LAYOUT.h);
+    return [(p[0] - (innerWidth - LAYOUT.w * k) / 2) / k, (p[1] - (innerHeight - LAYOUT.h * k) / 2) / k];
+  };
+  const callouts = createCallouts(ui, station.anchors, toLayout);
+  addEventListener('resize', () => callouts.invalidate());
+  const nearHero = () => Object.keys(HERO).reduce((d, k) => d + Math.abs(cam[k] - HERO[k]) * (k === 'd' ? 0.5 : 1), 0) < CALLOUT.heroTol;
+
   function setModeView(m) {
+    view.mode = m;
     con.setMode(m);
     canvas.classList.toggle('dim', m !== 'default');
   }
@@ -190,7 +209,7 @@ export function runLive() {
     if (applied.sub !== tt.subsystem) {
       applied.sub = tt.subsystem;
       station.isolate(tt.subsystem);
-      con.setSubsystem(tt.subsystem);
+      setSub(tt.subsystem);
     }
     if (applied.cut !== tt.cut) {
       applied.cut = tt.cut;
@@ -239,7 +258,7 @@ export function runLive() {
     }
     finishStep();
     setModeView('default');
-    con.setSubsystem(null);
+    setSub(null);
     station.isolate(null);
     station.setCutaway(false);
     if (snap) {
@@ -255,7 +274,7 @@ export function runLive() {
     if (q.get('iso')) station.isolate(q.get('iso'));
     if (q.has('cut')) station.setCutaway(true);
     if (q.get('mode')) setModeView(q.get('mode'));
-    if (q.get('sub')) con.setSubsystem(q.get('sub'));
+    if (q.get('sub')) setSub(q.get('sub'));
     paintChip();
   }
 
@@ -321,7 +340,7 @@ export function runLive() {
   con.on('mode', setModeView);
   con.on('subsystem', (name) => {
     station.isolate(name);
-    con.setSubsystem(name);
+    view.sub = name;
     flyTo(name ? VIEWS[name] : HERO);
   });
 
@@ -415,6 +434,8 @@ export function runLive() {
     if (canvas.classList.contains('dim') && drawn++ % 3) return;
     station.update(state);
     stage.frame(cam);
+    const show = view.mode === 'default' && view.sub === null && !tween && nearHero();
+    callouts.update(show, `${innerWidth}x${innerHeight}:${Object.keys(HERO).map((k) => cam[k].toFixed(3)).join()}`);
   };
   const drawTour = (t) => {
     const tt = tourAt(t, cursorAt);
@@ -480,5 +501,12 @@ export function runLive() {
       requestAnimationFrame(loop);
     };
     requestAnimationFrame(loop);
+  }).catch((err) => {
+    // WebGL missing or the shader warm-up failed: say so instead of leaving a blank page
+    console.error(err);
+    const box = document.createElement('div');
+    box.className = 'fatal';
+    box.textContent = 'No se pudo iniciar la vista 3D. Probá recargar la página o abrirla en un navegador con WebGL activado (Chrome, Edge o Firefox actualizados).';
+    document.body.appendChild(box);
   });
 }
