@@ -412,26 +412,48 @@ export function createConsole(app) {
 
   // ---- Desviadores: the 5/2 valve of each diverter, its two solenoids live, and the force the cylinder develops
   const bar = P.cyl.pressure * 10; // MPa -> bar
-  const valveSvg = (n, ext, ret) => `
+  // ISO 1219-1 5/2 double-solenoid valve. The fixed ports (4, 2 on top; 5, 1, 3 below) sit over whichever square is
+  // aligned; the pair of squares (with its solenoids) slides: solenoid 14 (extend) aligns the left square, solenoid 12
+  // (retract) the right one. No springs: with both de-energised the valve keeps its last position.
+  const SQ = {w: 44, h: 40, x0: 74, y0: 16, p4: 11, p2: 33, p5: 7, p1: 22, p3: 37};
+  const arrow = (x1, y1, x2, y2) => { // straight line with one arrowhead at (x2, y2), the flow destination
+    const a = Math.atan2(y2 - y1, x2 - x1), f = (n) => n.toFixed(1);
+    const head = (k) => `M${f(x2)} ${f(y2)} l${f(-7 * Math.cos(a + k))} ${f(-7 * Math.sin(a + k))}`;
+    return `M${f(x1)} ${f(y1)} L${f(x2)} ${f(y2)} ${head(0.45)} ${head(-0.45)}`;
+  };
+  const stop = (x, y) => `M${x} ${y} V${y - 8} M${x - 4} ${y - 8} H${x + 4}`; // blocked port (T), drawn up from the square's bottom edge
+  const squareSvg = (pos, ox) => {
+    const t = SQ.y0 + 3, bm = SQ.y0 + SQ.h - 2, bt = SQ.y0 + SQ.h;
+    const paths = pos === 'ext'
+      ? [arrow(ox + SQ.p1, bm, ox + SQ.p4, t), arrow(ox + SQ.p2, t, ox + SQ.p3, bm), stop(ox + SQ.p5, bt)]
+      : [arrow(ox + SQ.p1, bm, ox + SQ.p2, t), arrow(ox + SQ.p4, t, ox + SQ.p5, bm), stop(ox + SQ.p3, bt)];
+    return `<g class="sq${pos === 'ret' ? ' al' : ''}" data-pos="${pos}"><rect x="${ox}" y="${SQ.y0}" width="${SQ.w}" height="${SQ.h}"/><path d="${paths.join(' ')}"/></g>`;
+  };
+  const solSvg = (q, x, label) => `<g class="sol" data-q="${q}"><rect x="${x}" y="${SQ.y0}" width="28" height="${SQ.h}"/><path d="M${x + 4} ${SQ.y0 + SQ.h - 4} L${x + 24} ${SQ.y0 + 4}"/><text class="sl" x="${x + 14}" y="${SQ.y0 + SQ.h + 13}" text-anchor="middle">${label}</text></g>`;
+  const valveSvg = (n, ext, ret) => {
+    const {x0, y0, w, h} = SQ, by = y0 + h;
+    const px = (p) => x0 + SQ[p];
+    const exh = (x) => `M${x} ${by} V${by + 6} M${x} ${by + 6} L${x - 4} ${by + 12} H${x + 4} Z`;
+    return `
     <div class="vv" data-v="${n}">
       <b>Desviador ${n}</b>
-      <svg viewBox="0 0 310 80" width="310" height="80">
-        <g class="sol" data-q="${ext}"><rect x="2" y="16" width="30" height="40" rx="2"/><path d="M8 50 L26 22"/></g>
-        <g class="sq" data-pos="ext"><rect x="34" y="16" width="44" height="40"/><path d="M44 50 V22 M44 22 l-4 7 M44 22 l4 7 M68 22 V50 M68 50 l-4 -7 M68 50 l4 -7"/></g>
-        <g class="sq" data-pos="ret"><rect x="78" y="16" width="44" height="40"/><path d="M86 50 L114 22 M114 22 l-8 2 M114 22 l-2 8 M86 22 L114 50 M114 50 l-8 -2 M114 50 l-2 -8"/></g>
-        <g class="sol" data-q="${ret}"><rect x="124" y="16" width="30" height="40" rx="2"/><path d="M130 50 L148 22"/></g>
-        <path class="pt" d="M44 16 V8 M68 16 V8 M88 56 V66 M112 56 V66 M56 56 V66"/>
-        <text x="44" y="7" text-anchor="middle">4</text><text x="68" y="7" text-anchor="middle">2</text>
-        <text x="56" y="78" text-anchor="middle">1</text><text x="88" y="78" text-anchor="middle">5</text><text x="112" y="78" text-anchor="middle">3</text>
-        <text class="ql" x="168" y="30">Extender ${ext}</text><text class="ql" x="168" y="52">Retraer ${ret}</text>
+      <svg viewBox="0 0 310 94" width="310" height="94">
+        <g class="pair ret">
+          ${solSvg(ext, x0 - 28, '14')}${squareSvg('ext', x0)}${squareSvg('ret', x0 + w)}${solSvg(ret, x0 + 2 * w, '12')}
+        </g>
+        <path class="pt" d="M${px('p4')} ${y0} V${y0 - 10} M${px('p2')} ${y0} V${y0 - 10} M${px('p1')} ${by} V${by + 12} ${exh(px('p5'))} ${exh(px('p3'))}"/>
+        <text x="${px('p4')}" y="${y0 - 12}" text-anchor="middle">4</text><text x="${px('p2')}" y="${y0 - 12}" text-anchor="middle">2</text>
+        <text x="${px('p5')}" y="${by + 26}" text-anchor="middle">5</text><text x="${px('p1')}" y="${by + 26}" text-anchor="middle">1</text><text x="${px('p3')}" y="${by + 26}" text-anchor="middle">3</text>
+        <text class="ql" x="204" y="32">Extender ${ext}</text><text class="ql" x="204" y="54">Retraer ${ret}</text>
       </svg>
     </div>`;
+  };
   const valves = panel('valves', 'Válvula 5/2 de cada desviador', `
     <div class="vr">${valveSvg(1, A.D1_EXTEND, A.D1_RETRACT)}${valveSvg(2, A.D2_EXTEND, A.D2_RETRACT)}</div>
     <p class="vf"><b>${bar} bar</b> · F = <b>${Math.round(D.cylForceN)} N</b> por cilindro (P · A, Ø${P.cyl.bore} mm)</p>`);
   const solEls = [...valves.querySelectorAll('.sol')].map((g) => ({g, addr: g.dataset.q}));
   const sqEls = [...valves.querySelectorAll('.vv')].map((v) => ({
-    ext: v.querySelector('[data-pos="ext"]'), ret: v.querySelector('[data-pos="ret"]'),
+    pair: v.querySelector('.pair'), ext: v.querySelector('[data-pos="ext"]'), ret: v.querySelector('[data-pos="ret"]'),
     qe: v.querySelectorAll('.sol')[0].dataset.q, qr: v.querySelectorAll('.sol')[1].dataset.q,
   }));
   const hint = panel('hint', '', 'Ciclo de scan: tocá <b>Paso</b> para avanzar un solo ciclo y ver cómo se leen las entradas, se ejecuta el programa y se escriben las salidas.');
@@ -582,8 +604,10 @@ export function createConsole(app) {
       for (const {g, addr} of solEls) setCls(g, 'on', !!s.Q[addr]);
       for (const v of sqEls) {
         const e = !!s.Q[v.qe], r = !!s.Q[v.qr];
-        setCls(v.ext, 'on', e && !r);
-        setCls(v.ret, 'on', r && !e);
+        if (e === r) continue; // bistable: neither (or both) energised keeps the last position
+        setCls(v.pair, 'ret', r);
+        setCls(v.ext, 'al', e);
+        setCls(v.ret, 'al', r);
       }
     }
     if (mode === 'default') {

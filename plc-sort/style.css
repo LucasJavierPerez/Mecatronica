@@ -94,8 +94,10 @@
 .valves svg text { font: 600 14px 'JetBrains Mono', monospace; fill: var(--mute); }
 .valves svg .ql { fill: var(--ink); }
 .valves svg rect, .valves svg path { stroke: var(--off); stroke-width: 2; fill: none; }
-.valves svg .sq.on rect { stroke: var(--accent); stroke-width: 3; }
-.valves svg .sq.on path { stroke: var(--accent); }
+.valves svg .pair { transition: transform .25s ease-out; }
+.valves svg .pair.ret { transform: translateX(-44px); }
+.valves svg .sq.al rect { stroke: var(--ink); }
+.valves svg text.sl { font-size: 11px; }
 .valves svg .sol rect { fill: #fffdf9; }
 .valves svg .sol.on rect { fill: var(--accent); stroke: var(--accent); }
 .valves svg .sol.on path { stroke: #fff; }
