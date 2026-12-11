@@ -1,0 +1,13 @@
+{
+  "name": "mecatronica-plc-sort",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Interactive 3D PLC sorting station simulator for teaching industrial automation.",
+  "scripts": {
+    "setup": "cd .claude/skills/teardown && npm install && npx playwright install chromium",
+    "test": "node --test plc-sort/test/",
+    "build": "node .claude/skills/teardown/sims/build.mjs ./plc-sort",
+    "site": "npm run build && node scripts/build-site.mjs"
+  }
+}

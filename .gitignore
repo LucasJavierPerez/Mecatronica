@@ -1,0 +1,5 @@
+node_modules/
+teardown-out/
+.playwright-mcp/
+.superpowers/
+.DS_Store
