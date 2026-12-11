@@ -90,7 +90,7 @@
 .valves { left: 290px; top: 102px; width: 654px; }
 .valves .vr { display: flex; gap: 14px; }
 .valves .vv b { font: 700 14px 'JetBrains Mono', monospace; }
-.valves svg { display: block; overflow: visible; margin-top: 2px; }
+.valves svg { display: block; overflow: visible; margin-top: 14px; }
 .valves svg text { font: 600 14px 'JetBrains Mono', monospace; fill: var(--mute); }
 .valves svg .ql { fill: var(--ink); }
 .valves svg rect, .valves svg path { stroke: var(--off); stroke-width: 2; fill: none; }
