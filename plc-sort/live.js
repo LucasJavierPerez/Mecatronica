@@ -119,10 +119,10 @@ export function runLive() {
   const VIEWS = {
     arranque: look([a.panel], 0.35, 0.3, 1.3),
     alimentador: look([a.magazine, a.ejector], -0.7, 0.5, 1.7),
-    sensores: look([a.sensorS1, a.sensorS2, a.sensorS3, a.sensorExit], 0.5, 0.4, 1.0),
+    sensores: look([a.sensorS1, a.sensorS2, a.sensorS3, a.sensorExit], 0.5, 0.4, 1.6),
     memoria: look([a.encoder], 0.5, 0.55, 0.9),
-    desviadores: look([a.diverter1, a.diverter2, a.paddle1, a.paddle2, a.valves], -0.35, 0.55, 1.1),
-    contadores: look([a.chute1, a.chute2, a.chute3], 0.55, 0.45, 2.0),
+    desviadores: look([a.diverter1, a.diverter2, a.paddle1, a.paddle2, a.valves], -0.35, 0.55, 1.6),
+    contadores: look([a.chute1, a.chute2, a.chute3], 0.55, 0.45, 2.2),
     scan: HERO,
   };
   let tween = null;
