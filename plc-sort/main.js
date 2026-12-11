@@ -7,6 +7,7 @@ import {createStage, TIERS} from './stage.js';
 import {createStation} from './station.js';
 import {advance, apply, createSim} from './sim.js';
 import {P} from './params.js';
+import {createConsole} from './console.js';
 
 const SIM_OPTS = {
   sequence: ['metal', 'red', 'black', 'red', 'metal', 'black', 'black', 'red', 'metal', 'red'],
@@ -69,8 +70,15 @@ stage.setTier(tier);
 fit();
 addEventListener('resize', fit);
 
+// temporary wiring (Task 8 replaces it): the console only renders; debug params ?mode=ladder|io ?sub=<subsystem>
+const con = createConsole(app);
+if (q.get('mode')) con.setMode(q.get('mode'));
+if (q.get('sub')) con.setSubsystem(q.get('sub'));
+window.CONSOLE = con;
+
 const draw = () => {
   station.update(runner.sim);
+  con.update(runner.sim);
   stage.frame(cam);
 };
 
