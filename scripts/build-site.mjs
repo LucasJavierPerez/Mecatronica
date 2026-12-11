@@ -1,5 +1,5 @@
 // Builds docs/index.html (GitHub Pages) from the teardown build output.
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -11,6 +11,10 @@ const TITLE = 'Estación de clasificación con PLC';
 const DESC = 'Simulador 3D interactivo de una estación de clasificación controlada por un PLC (ladder Siemens) para enseñar Automatización Industrial.';
 const esc = (s) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
 
+if (!existsSync(src)) {
+  console.error(`site: ${src} not found. Build it first: npm run build (or just npm run site).`);
+  process.exit(1);
+}
 let html = readFileSync(src, 'utf8');
 
 function replaceOnce(pattern, replacement, label) {
@@ -37,6 +41,6 @@ const out = resolve(outDir, 'index.html');
 writeFileSync(out, html);
 writeFileSync(resolve(outDir, '.nojekyll'), '');
 
-const kb = Buffer.byteLength(html) / 1024;
-console.log(`site: wrote ${out} (${kb.toFixed(1)} KB)`);
-if (kb > 1.2 * 1024) console.warn(`site: WARNING size ${kb.toFixed(1)} KB exceeds 1.2 MB`);
+const mib = Buffer.byteLength(html) / 1024 ** 2;
+console.log(`site: wrote ${out} (${mib.toFixed(2)} MiB)`);
+if (mib > 1.2) console.warn(`site: WARNING size ${mib.toFixed(2)} MiB exceeds 1.2 MiB`);
