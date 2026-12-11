@@ -159,3 +159,15 @@
 [data-mode='ladder'] .pb h3 { font-size: 22px; grid-column: 1; }
 [data-mode='ladder'] .pb button { font-size: 22px; height: 54px; }
 [data-mode='ladder'] .pb .b-estop { grid-column: 1; height: 80px; white-space: normal; }
+
+/* ---- step cursor (Paso): the rung being executed */
+.rung.cur { background: #fff; box-shadow: inset 5px 0 0 var(--accent); }
+.rung.cur .rh b { color: var(--accent); }
+
+/* ---- live page */
+html, body { margin: 0; overflow: hidden; background: #eceae4; }
+#gl { position: fixed; left: 0; top: 0; width: 100vw; height: 100vh; touch-action: none; cursor: grab; transition: opacity .4s; }
+#gl.drag { cursor: grabbing; }
+#gl.dim { opacity: .28; }
+.turn { position: fixed; left: 0; right: 0; bottom: 14px; z-index: 5; text-align: center; font: 600 14px/1.4 Inter, system-ui, sans-serif; color: #2a2521; display: none; pointer-events: none; }
+@media (orientation: portrait) and (max-width: 820px) { .turn { display: block; } }

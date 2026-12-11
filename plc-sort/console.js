@@ -258,6 +258,7 @@ export function createConsole(app) {
   let mode = 'default';
   let subsystem = null;
   let last = null; // last state, to repaint after a rebuild and for the E-stop toggle
+  let stepCursor = null; // {phase, rungId} while a single-scan (Paso) animation plays; overrides the strip phase
 
   const root = h(`<div class="plc" data-mode="default"></div>`);
   root.style.setProperty('--accent', COL.accent);
@@ -479,6 +480,7 @@ export function createConsole(app) {
     for (const [addr, el] of chipEls) el.classList.toggle('rel', subsystem !== null && rel.has(addr));
     for (const [addr, el] of rowEls) el.classList.toggle('rel', subsystem !== null && rel.has(addr));
     if (last) update(last);
+    if (stepCursor) setStepCursor(stepCursor);
   }
 
   function setMode(m) {
@@ -514,7 +516,7 @@ export function createConsole(app) {
       buttons: state.plant?.buttons ?? {},
       t: state.t ?? 0,
     };
-    for (const p of phEls) setCls(p, 'on', p.dataset.ph === s.phase);
+    for (const p of phEls) setCls(p, 'on', p.dataset.ph === (stepCursor ? stepCursor.phase : s.phase));
     setText(scanN[0], String(state.scans ?? Math.round(s.t / 10)));
     setText(scanN[1], (s.t / 1000).toFixed(2).replace('.', ','));
     for (const [k, el] of Object.entries(pbEls)) setCls(el, 'on', !!s.buttons[k]);
@@ -594,9 +596,29 @@ export function createConsole(app) {
     setText(e.querySelector('.fm'), forced ? 'F' : '');
   }
 
+  // Paso animation: lights one scan phase on the strip and marks one visible rung with the accent cursor.
+  function setStepCursor(cur) {
+    stepCursor = cur ?? null;
+    for (const r of rungs) setCls(r.root, 'cur', stepCursor?.phase === 'exec' && r.id === stepCursor.rungId);
+    const el = stepCursor?.phase === 'exec' ? rungs.find((r) => r.id === stepCursor.rungId)?.root : null;
+    if (el) {
+      const top = el.offsetTop - ladScroll.offsetTop;
+      if (top < ladScroll.scrollTop || top + el.offsetHeight > ladScroll.scrollTop + ladScroll.clientHeight) ladScroll.scrollTop = top;
+    }
+    for (const p of phEls) setCls(p, 'on', stepCursor ? p.dataset.ph === stepCursor.phase : p.dataset.ph === (last?.phase ?? last?.scanPhase));
+  }
+  function setPaused(v) {
+    paused = !!v;
+    pauseBtn.textContent = paused ? 'Reanudar' : 'Pausa';
+    pauseBtn.classList.toggle('sel', paused);
+  }
+
   setMode('default');
   return {
     update,
+    setStepCursor,
+    setPaused,
+    rungIds: shownRungIds,
     setMode,
     setSubsystem,
     on(ev, fn) {

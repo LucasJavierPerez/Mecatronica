@@ -414,6 +414,7 @@ export function createStation(scene) {
   const chuteLen = CH.perLayer * CH.pitch + DEC.chuteLenPad;
   function buildChute(k, sub) {
     const grp = new THREE.Group();
+    grp.userData.chute = k; // picked by the live page's raycast: click = empty this chute
     root.add(grp);
     const alongX = k === 3;
     if (alongX) {
@@ -548,6 +549,7 @@ export function createStation(scene) {
     const b = BTN[key];
     const g = new THREE.Group();
     g.position.set(b.x, PB.y, PN.d / 2);
+    g.userData.button = key; // picked by the live page's raycast
     housing.add(g);
     cyl(b.r + DEC.btnCollar, DEC.btnCollarT, 'z', 0, 0, DEC.btnCollarT / 2, MAT.aluDark, arrSub, g, DEC.btnSeg);
     const plunger = new THREE.Group();
