@@ -102,7 +102,7 @@ export function runLive() {
   const current = () => (runner ? runner.sim : live);
 
   // ------------------------------------------------------------------------------------------ camera
-  const HERO = {tx: 0.3, ty: 0.1, tz: 0.03, az: 0.55, el: 0.5, d: 2.35};
+  const HERO = {tx: 0.3, ty: 0.1, tz: 0.03, az: 0.55, el: 0.5, d: 3.4};
   const cam = {...HERO};
   for (const k of Object.keys(cam)) cam[k] = num(k, cam[k]);
   const a = station.anchors;
@@ -117,12 +117,12 @@ export function runLive() {
   };
   // per-subsystem views built from the station anchors (az 0 looks from +z, the pushbutton side)
   const VIEWS = {
-    arranque: look([a.panel, a.motor], 0.35, 0.3, 1.2),
-    alimentador: look([a.magazine, a.ejector], -0.7, 0.5, 1.0),
+    arranque: look([a.panel], 0.35, 0.3, 1.3),
+    alimentador: look([a.magazine, a.ejector], -0.7, 0.5, 1.7),
     sensores: look([a.sensorS1, a.sensorS2, a.sensorS3, a.sensorExit], 0.5, 0.4, 1.0),
-    memoria: look([a.encoder, a.belt], 0.5, 0.55, 1.5),
+    memoria: look([a.encoder], 0.5, 0.55, 0.9),
     desviadores: look([a.diverter1, a.diverter2, a.paddle1, a.paddle2, a.valves], -0.35, 0.55, 1.1),
-    contadores: look([a.chute1, a.chute2, a.chute3], 0.55, 0.45, 1.5),
+    contadores: look([a.chute1, a.chute2, a.chute3], 0.55, 0.45, 2.0),
     scan: HERO,
   };
   let tween = null;
