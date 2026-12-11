@@ -151,3 +151,15 @@ test('the cursor lands on each spot at its click time and presses there', () => 
   assert.equal(at(0.2).press, false);
   assert.ok(Object.values(spots).every(([x, y]) => Number.isFinite(at(30).x + at(30).y + x + y)));
 });
+
+test('the recupera caption states the measured counter and chute values', () => {
+  const cap = SCRIPT.find((e) => e.beat === 'recupera').caption;
+  const frameOf = (t) => tourFrames[Math.round(t * 30)];
+  // the pending stroke of diverter 1 finishes: C1 counts the stroke, but no part falls into chute 1
+  const f = frameOf(beat('recupera') + 1.5);
+  assert.deepEqual([counters(f)[0], inChutes(f)[0]], [5, 4]);
+  assert.ok(cap.includes('C1 sube a 5') && cap.includes('rampa 1 tenía 4'), cap);
+  assert.ok(cap.includes('carreras, no piezas'), cap);
+  // the counter stays at 5 until RESET while the chute is emptied afterwards
+  assert.equal(counters(frameOf(40.5))[0], 5);
+});

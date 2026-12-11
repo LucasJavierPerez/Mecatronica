@@ -39,7 +39,7 @@ export const SCRIPT = [
   {t: 29.0, beat: 'falla', cut: false, sub: null, view: 'hero', spot: 'fault', caption: 'Falla inyectada: Desviador 1 bloqueado', event: {type: 'fault', key: 'd1Blocked', value: true}},
   {t: 32.0, beat: 'enclavada', caption: 'FALLA enclavada: el watchdog detiene la cinta y la pieza metálica pasó de largo'},
   // 7. clear it: the pending stroke finishes, then the chutes are emptied BEFORE any RESET (RESET zeroes the counters)
-  {t: 36.4, beat: 'recupera', spot: 'fault', caption: 'Se quita la falla: el desviador termina su carrera pendiente y la rampa 1 llega a 5', event: {type: 'fault', key: 'd1Blocked', value: false}},
+  {t: 36.4, beat: 'recupera', spot: 'fault', caption: 'Falla quitada: C1 sube a 5, la rampa 1 tenía 4: el contador cuenta carreras, no piezas', event: {type: 'fault', key: 'd1Blocked', value: false}},
   {t: 38.4, spot: 'chute:0', event: {type: 'emptyChute', i: 0}},
   {t: 39.2, spot: 'chute:1', event: {type: 'emptyChute', i: 1}},
   {t: 40.0, spot: 'chute:2', event: {type: 'emptyChute', i: 2}},
