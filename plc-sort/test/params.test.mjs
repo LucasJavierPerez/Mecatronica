@@ -51,3 +51,17 @@ test('station geometry G is frozen and consistent with P', async () => {
   // the cylinder interior holds the piston travel
   assert.ok(G.cyl.len - 2 * G.cyl.cap > G.cyl.pistonLead + P.cyl.stroke + G.cyl.pistonT);
 });
+
+test('station mechanism dimensions in G are frozen and consistent', async () => {
+  const { G } = await import('../params.js');
+  for (const k of ['feet', 'motor', 'encoder', 'magPlate', 'gantry', 'exitSensor', 'tube', 'panel']) assert.ok(Object.isFrozen(G[k]), k);
+  assert.ok(Object.isFrozen(G.tube.lifts) && Object.isFrozen(G.panel.btn.lampX));
+  // sensors read parts over the belt: their face is above the part top, and the crossbar is above the face
+  assert.ok(G.gantry.faceY > P.part.h);
+  assert.ok(G.gantry.top - G.profile > G.gantry.faceY);
+  // tubes arch above the cylinder barrels and the reed switches
+  assert.ok(Math.min(...G.tube.lifts) > G.paddle.lift + G.paddle.h + G.cyl.capR);
+  assert.equal(G.tube.lifts.length, 5);
+  // the magazine plate holds the part footprint
+  assert.ok(G.magPlate.w >= P.part.d && G.magPlate.d >= P.part.d);
+});

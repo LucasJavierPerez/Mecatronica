@@ -5,8 +5,7 @@
 import {warmComposer} from 'teardown-kit/warm.js';
 import {createStage, TIERS} from './stage.js';
 import {createStation} from './station.js';
-import {createSim, stepScan} from './sim.js';
-import {apply} from './sim.js';
+import {advance, apply, createSim} from './sim.js';
 import {P} from './params.js';
 
 const SIM_OPTS = {
@@ -33,18 +32,29 @@ const station = createStation(stage.scene);
 if (q.get('iso')) station.isolate(q.get('iso'));
 if (q.has('cut')) station.setCutaway(true);
 
-// a fresh sim driven by the script; stepping applies each event before the first scan at or after its time
+// a fresh sim driven by the script. advanceBy uses sim.js advance (whole 10 ms scans, remainder carried in sim.acc,
+// capped per call); it is split at event times so each event lands on the scan at its time, whatever the frame rate.
 function makeRunner() {
   const sim = createSim(SIM_OPTS);
   let next = 0;
+  const flush = () => {
+    while (next < SCRIPT.length && SCRIPT[next].t <= sim.t) apply(sim, SCRIPT[next++].event);
+  };
   return {
     sim,
-    runTo(tMs) {
-      while (sim.t + P.scanMs <= tMs) {
-        while (next < SCRIPT.length && SCRIPT[next].t <= sim.t) apply(sim, SCRIPT[next++].event);
-        stepScan(sim);
+    get clock() {
+      return sim.t + sim.acc;
+    },
+    advanceBy(dtMs) {
+      let left = dtMs;
+      flush();
+      while (left > 0) {
+        const chunk = next < SCRIPT.length ? Math.min(left, SCRIPT[next].t - sim.t - sim.acc) : left;
+        advance(sim, chunk);
+        while (sim.acc >= P.scanMs) advance(sim, 0); // a long seek exceeds the per-call scan cap: drain it
+        left -= chunk;
+        flush();
       }
-      while (next < SCRIPT.length && SCRIPT[next].t <= sim.t) apply(sim, SCRIPT[next++].event);
     },
   };
 }
@@ -88,8 +98,8 @@ window.FPS = 60;
 window.STATION = station;
 window.seek = (t) => {
   const ms = Math.round(t * 1000);
-  if (ms < runner.sim.t) runner = makeRunner();
-  runner.runTo(ms);
+  if (ms < runner.clock) runner = makeRunner();
+  runner.advanceBy(ms - runner.clock);
   draw();
 };
 window.SIMSTATE = () => runner.sim;
@@ -102,7 +112,7 @@ if (RENDER) {
   const loop = (now) => {
     const dt = Math.min(100, now - last);
     last = now;
-    runner.runTo(runner.sim.t + dt);
+    runner.advanceBy(dt);
     draw();
     requestAnimationFrame(loop);
   };
