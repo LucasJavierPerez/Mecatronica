@@ -3,6 +3,7 @@
 // Rung: { id, comment, net, out }
 //   net : { s:[...] } series | { p:[...] } parallel | { no:addr } | { nc:addr }
 //         | { pos:addr, mem:addr }  (rising-edge P contact)
+//         | { neg:addr, mem:addr }  (falling-edge N contact)
 //   out : [{coil}|{set}|{reset}|{ton,pt}|{ctu,pv,r}|{call:'shift',db,len}|{write:{db,index,fields}}]
 //
 // Addresses: I*/Q*/M* bits, timer/counter names (read their q), and register
@@ -81,6 +82,12 @@ function power(plc, node, inFlow, tr) {
     // upstream flow is; passes power only on the 0 -> 1 transition.
     const now = read(plc, node.pos);
     const edge = now && !read(plc, node.mem);
+    writeBit(plc, node.mem, now);
+    out = inFlow && edge;
+  } else if ('neg' in node) {
+    // S7 N-contact: same memory discipline as P, passes power on the 1 -> 0 transition.
+    const now = read(plc, node.neg);
+    const edge = !now && read(plc, node.mem);
     writeBit(plc, node.mem, now);
     out = inFlow && edge;
   } else {

@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ADDR as A } from '../io.js';
 import { MEM } from '../program.js';
+import { P } from '../params.js';
 import { createSim, advance, stepScan, apply, record } from '../sim.js';
 
 const runMs = (sim, ms) => { for (let t = 0; t < ms; t += 10) advance(sim, 10); };
@@ -227,3 +228,61 @@ for (const [kind, chute] of [['metal', 1], ['red', 2]]) {
     }
   });
 }
+
+test('d1Blocked: E-stop + RESET with the cause still there keeps the FAULT', () => {
+  const sim = started(['metal', 'metal']);
+  apply(sim, { type: 'fault', key: 'd1Blocked', value: true });
+  for (let i = 0; i < 3000 && !sim.plc.M[MEM.M_FAULT]; i++) stepScan(sim);
+  assert.equal(sim.plc.M[MEM.M_FAULT], true);
+  apply(sim, { type: 'press', button: 'estop' });
+  runMs(sim, 500);
+  apply(sim, { type: 'release', button: 'estop' });
+  runMs(sim, 100);
+  tap(sim, 'reset');
+  assert.equal(sim.plc.M[MEM.M_FAULT], true, 'the E-stop trick must not clear a live fault');
+  tap(sim, 'start');
+  assert.equal(sim.plc.M[MEM.M_RUN], false);
+  apply(sim, { type: 'fault', key: 'd1Blocked', value: false });
+  runMs(sim, 500);
+  tap(sim, 'reset');
+  assert.ok(!sim.plc.M[MEM.M_FAULT]);
+});
+
+test('identification happens with the part centred on the sensors (cell 0 written at identX)', () => {
+  for (const kind of ['metal', 'red', 'black']) {
+    const sim = started([kind]);
+    let x = null;
+    for (let i = 0; i < 3000 && x === null; i++) {
+      stepScan(sim);
+      if (sim.plc.DB.DB_Seguimiento.present[0]) x = sim.plant.parts[0].x;
+    }
+    assert.ok(x !== null, kind);
+    assert.ok(Math.abs(x - P.identX) <= 2, `${kind}: cell 0 written at x=${x}`);
+  }
+});
+
+test('every chute counter equals the parts in its chute, through full -> Vaciar -> RESET -> START cycles', () => {
+  const inChute = (sim, i) => sim.plant.parts.filter((p) => p.where === `chute${i + 1}`).length;
+  const counters = (sim) => ['C1', 'C2', 'C3'].map((c) => sim.plc.C[c].cv);
+  for (const [kind, i, c] of [['metal', 0, 'C1'], ['red', 1, 'C2'], ['black', 2, 'C3']]) {
+    const sim = started(Array(12).fill(kind));
+    for (let cycle = 0; cycle < 2; cycle++) {
+      for (let t = 0; t < 60000 && !sim.plc.M[MEM.M_FULL]; t += 10) {
+        advance(sim, 10);
+        if (!sim.plant.parts.some((p) => p.where === 'belt' || p.where === 'falling')) {
+          assert.equal(sim.plc.C[c].cv, inChute(sim, i), `${kind}: counter == chute while at rest`);
+        }
+      }
+      assert.equal(sim.plc.M[MEM.M_FULL], true, `${kind} cycle ${cycle}: full`);
+      runMs(sim, 1500); // settle the part still falling in, if any
+      assert.equal(inChute(sim, i), P.chuteFull, `${kind}: the 5th part is already in the chute when full is raised`);
+      assert.equal(sim.plc.C[c].cv, P.chuteFull);
+      assert.equal(sim.Q[A.BELT], false);
+      apply(sim, { type: 'emptyChute', i });
+      tap(sim, 'reset');
+      assert.deepEqual(counters(sim), [0, 0, 0]);
+      assert.equal(sim.Q[A.BELT], false, 'RESET alone does not restart');
+      tap(sim, 'start');
+    }
+  }
+});

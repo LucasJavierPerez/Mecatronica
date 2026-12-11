@@ -21,7 +21,7 @@ export const P = deepFreeze({
   magazine: 8,
   chuteFull: 5,
   scanMs: 10,
-  settleMs: 50,
+  settleMs: 300, // S1 high from x = 30 mm: after 300 ms the part is centred on the sensors (x = identX)
   feedGapMs: 1500,
   watchdogMs: 1000,
   regLen: 16,

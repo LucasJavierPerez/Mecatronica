@@ -25,7 +25,7 @@ const started = () => { const st = station(); st.run(2); st.pulse(A.START); retu
 // Place a part in cell 0 and sensors back to zero.
 const identify = (st, { metal, red }) => {
   st.run(1, { [A.S1_PRESENT]: true, [A.S2_METAL]: metal, [A.S3_RED]: red });
-  st.run(6);
+  st.run(P.settleMs / P.scanMs + 1);
   st.run(1, { [A.S1_PRESENT]: false, [A.S2_METAL]: false, [A.S3_RED]: false });
 };
 
@@ -69,12 +69,13 @@ test('E-STOP while running drops belt and ejector command', () => {
   assert.equal(st.q(A.EJECTOR), false);
 });
 
-test('S1 with S2 held 50 ms writes cell 0; 7 edges set Q0.2 on that edge; I1.3 resets it', () => {
+test('S1 with S2 held for settleMs writes cell 0; 7 edges set Q0.2 on that edge; I1.3 resets it', () => {
   const st = started();
+  const settleScans = P.settleMs / P.scanMs;
   st.run(1, { [A.S1_PRESENT]: true, [A.S2_METAL]: true });
-  st.run(3);
+  st.run(settleScans - 3);
   assert.equal(st.q(`DB_Seguimiento.present[0]`), false, 'not before settle');
-  st.run(3);
+  st.run(5);
   assert.equal(st.q('DB_Seguimiento.present[0]'), true);
   assert.equal(st.q('DB_Seguimiento.metal[0]'), true);
   assert.equal(st.q('DB_Seguimiento.red[0]'), false);
@@ -117,16 +118,64 @@ test('metal part (also reads red) goes to diverter 1 only', () => {
   assert.equal(st.q(A.D2_EXTEND), false);
 });
 
-test('5 chute-1 counts: M_FULL, belt off with M_RUN on, amber lamp; RESET clears', () => {
+test('5 chute-1 counts: M_FULL drops M_RUN and the belt, amber lamp; RESET clears but needs START', () => {
   const st = started();
   for (let i = 0; i < P.chuteFull; i++) st.pulse(A.D1_EXT);
   assert.equal(st.q(MEM.M_FULL), true);
-  assert.equal(st.q(MEM.M_RUN), true);
+  assert.equal(st.q(MEM.M_RUN), false);
   assert.equal(st.q(A.BELT), false);
   assert.equal(st.q(A.LAMP_FULL), true);
+  st.pulse(A.START);
+  assert.equal(st.q(MEM.M_RUN), false, 'START while full does nothing');
   st.pulse(A.RESET);
   assert.equal(st.q(A.LAMP_FULL), false);
+  assert.equal(st.q(A.BELT), false, 'RESET alone does not restart the line');
+  st.pulse(A.START);
   assert.equal(st.q(A.BELT), true);
+});
+
+test('chute counters: C2 counts the red reed, C3 counts the exit sensor on the falling edge; each fills M_FULL', () => {
+  for (const [reed, counter] of [[A.D2_EXT, 'C2']]) {
+    const st = started();
+    for (let i = 0; i < P.chuteFull; i++) {
+      assert.equal(st.q(MEM.M_FULL), false);
+      st.pulse(reed);
+    }
+    assert.equal(st.plc.C[counter].cv, P.chuteFull);
+    assert.equal(st.q(MEM.M_FULL), true);
+  }
+  const st = started();
+  for (let i = 0; i < P.chuteFull; i++) {
+    st.run(3, { [A.EXIT]: true });
+    assert.equal(st.plc.C.C3.cv, i, 'the rising edge does not count');
+    assert.equal(st.q(MEM.M_FULL), false);
+    st.run(1, { [A.EXIT]: false });
+    assert.equal(st.plc.C.C3.cv, i + 1, 'the part left the sensor: counted');
+  }
+  assert.equal(st.q(MEM.M_FULL), true);
+});
+
+test('FAULT survives E-stop + RESET while a diverter order is unfinished; START cannot run during FAULT', () => {
+  const st = started();
+  identify(st, { metal: true, red: false });
+  st.edges(D.div1Cell);
+  st.run(1, { [A.D1_RET]: false }); // cylinder stuck half way, reed never arrives
+  st.run(P.watchdogMs / P.scanMs + 2);
+  assert.equal(st.q(MEM.M_FAULT), true);
+  st.run(1, { [A.ESTOP]: false });
+  st.run(5);
+  st.run(1, { [A.ESTOP]: true });
+  st.pulse(A.RESET);
+  assert.equal(st.q(MEM.M_FAULT), true, 'cause still present: RESET must not clear the fault');
+  st.pulse(A.START);
+  assert.equal(st.q(MEM.M_RUN), false);
+  assert.equal(st.q(A.BELT), false);
+  st.run(1, { [A.D1_EXT]: true }); // the cause goes away
+  st.run(1, { [A.D1_EXT]: false });
+  st.pulse(A.RESET);
+  assert.equal(st.q(MEM.M_FAULT), false);
+  st.pulse(A.START);
+  assert.equal(st.q(MEM.M_RUN), true);
 });
 
 test('stuck diverter: watchdog -> FAULT stops the run; RESET only works once the cause is gone', () => {

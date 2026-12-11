@@ -47,6 +47,10 @@ export const MEM_DESC = Object.freeze({
   C3: 'Contador: rampa 3 (negras)',
 });
 
+// Numbers quoted in the Spanish comments come from P so a retuned station never leaves a stale comment.
+const secEs = (ms) => `${ms / 1000}`.replace('.', ',') + ' s';
+const cellFormula = (x) => `(${x} - ${P.identX}) / ${P.encoderPitch}`;
+
 const { M_RUN, M_FAULT, M_FULL, M_ESTOP, M_ENC, M_D1_CMD, M_D2_CMD } = MEM;
 const no = (addr) => ({ no: addr });
 const nc = (addr) => ({ nc: addr });
@@ -59,11 +63,11 @@ export const PROGRAM = [
     'Emergencia: el pulsador está cableado NC, así que en reposo I0.2 = 1 y al pulsarlo (o si se corta el cable) I0.2 = 0. Para detectar ese 0 se usa un contacto NC del programa, que conduce cuando I0.2 = 0, y se enclava M_ESTOP.',
     nc(A.ESTOP), { set: M_ESTOP }),
   rung('estop_reset',
-    'Solo RESET libera la emergencia, y únicamente con la seta ya rearmada (I0.2 = 1). Soltar la seta sola no rearma nada.',
+    'Solo RESET libera la emergencia, y únicamente con el hongo ya rearmado (I0.2 = 1). Soltar el hongo solo no rearma nada.',
     s(no(A.RESET), no(A.ESTOP)), { reset: M_ESTOP }),
 
   rung('watchdog',
-    'Vigilancia: si una orden de extender está activa y el reed de extendido no llega en 1 s (cilindro trabado), el temporizador T_wd vence.',
+    `Vigilancia: si una orden de extender está activa y el reed de extendido no llega en ${secEs(P.watchdogMs)} (cilindro trabado), el temporizador T_wd vence. Un solo T_wd vigila los tres cilindros (desviador 1, desviador 2 y expulsor): alcanza con que uno esté trabado.`,
     p(
       s(no(A.D1_EXTEND), nc(A.D1_EXT)),
       s(no(A.D2_EXTEND), nc(A.D2_EXT)),
@@ -71,15 +75,20 @@ export const PROGRAM = [
     ),
     { ton: 'T_wd', pt: P.watchdogMs }),
   rung('fault_set',
-    'Falla: al vencer el watchdog se enclava M_FAULT. Detiene la marcha, pero no anula las órdenes de los cilindros, así el watchdog sigue midiendo.',
+    'Falla: al vencer el watchdog se enclava M_FAULT. Detiene la marcha y anula la orden del expulsor (rama feed_reset), pero no las de los desviadores: así la pieza que está en camino igual se clasifica y el watchdog sigue midiendo.',
     no('T_wd'), { set: M_FAULT }),
   rung('fault_reset',
-    'RESET borra la falla solo si la seta está rearmada y el watchdog ya no vence, es decir, si la causa desapareció.',
-    s(no(A.RESET), no(A.ESTOP), nc('T_wd')), { reset: M_FAULT }),
+    'RESET borra la falla solo si el hongo está rearmado, el watchdog no vence y ningún desviador tiene una orden sin terminar (orden pendiente y reed de extendido sin llegar). Sin esa última condición, apretar la emergencia (que apaga Q0.2 y Q0.4 y reinicia el watchdog) dejaría borrar una falla cuya causa sigue ahí. El expulsor no hace falta: su orden se cancela con la falla.',
+    s(
+      no(A.RESET), no(A.ESTOP), nc('T_wd'),
+      p(nc(M_D1_CMD), no(A.D1_EXT)),
+      p(nc(M_D2_CMD), no(A.D2_EXT)),
+    ),
+    { reset: M_FAULT }),
 
   rung('run',
-    'Marcha con autorretención: (START o M_RUN) y STOP y seta. STOP e I0.2 están cableados NC (valen 1 en reposo), por eso aquí van como contactos NA: conducen mientras no se pulsan. Contrasta con la emergencia, que busca el 0 con un contacto NC. Bloquea M_ESTOP y M_FAULT.',
-    s(p(no(A.START), no(M_RUN)), no(A.STOP), no(A.ESTOP), nc(M_ESTOP), nc(M_FAULT)),
+    'Marcha con autorretención: (START o M_RUN) y STOP y hongo. STOP e I0.2 están cableados NC (valen 1 en reposo), por eso aquí van como contactos NA: conducen mientras no se pulsan. Contrasta con la emergencia, que busca el 0 con un contacto NC. Lo bloquean M_ESTOP, M_FAULT y M_FULL: con una rampa llena la marcha se pierde y hay que vaciarla, dar RESET y volver a dar START.',
+    s(p(no(A.START), no(M_RUN)), no(A.STOP), no(A.ESTOP), nc(M_ESTOP), nc(M_FAULT), nc(M_FULL)),
     { coil: M_RUN }),
 
   rung('count_c1',
@@ -89,10 +98,10 @@ export const PROGRAM = [
     'Rampa 2: igual, con el reed de extendido del desviador 2 (piezas rojas).',
     { pos: A.D2_EXT, mem: MEM.EDGE_C2 }, { ctu: 'C2', pv: P.chuteFull, r: A.RESET }),
   rung('count_c3',
-    'Rampa 3: cuenta con el sensor de salida las piezas negras que llegan al final de la cinta.',
-    { pos: A.EXIT, mem: MEM.EDGE_C3 }, { ctu: 'C3', pv: P.chuteFull, r: A.RESET }),
+    'Rampa 3: cuenta con el sensor de salida las piezas negras que llegan al final de la cinta. Cuenta en el flanco descendente (contacto N): la pieza se cuenta cuando termina de caer a la rampa, no cuando recién la ve.',
+    { neg: A.EXIT, mem: MEM.EDGE_C3 }, { ctu: 'C3', pv: P.chuteFull, r: A.RESET }),
   rung('full',
-    'Rampa llena: si cualquiera de los tres contadores llegó al valor preestablecido, M_FULL = 1.',
+    `Rampa llena: si cualquiera de los tres contadores llegó al valor preestablecido (${P.chuteFull} piezas), M_FULL = 1. Cada contador cuenta lo que realmente cayó en su rampa.`,
     p(no('C1'), no('C2'), no('C3')), { coil: M_FULL }),
 
   rung('belt',
@@ -100,10 +109,10 @@ export const PROGRAM = [
     s(no(M_RUN), nc(M_FULL)), { coil: A.BELT }),
 
   rung('feed_gap',
-    'Separación: el temporizador T_gap (1,5 s) cuenta con la marcha activa, el expulsor retraído y sin orden de expulsar. Fija la distancia entre piezas.',
+    `Separación: el temporizador T_gap (${secEs(P.feedGapMs)}) cuenta con la marcha activa, el expulsor retraído y sin orden de expulsar. Fija la distancia entre piezas.`,
     s(no(M_RUN), nc(A.EJECTOR), no(A.EJ_RET)), { ton: 'T_gap', pt: P.feedGapMs }),
   rung('feed_set',
-    'Alimentador: se ordena expulsar cuando hay marcha, rampas libres, separación cumplida, almacén con piezas, expulsor retraído y la entrada de la cinta libre (S1 = 0).',
+    'Alimentador: se ordena expulsar cuando hay marcha, rampas libres, separación cumplida, almacén con piezas, expulsor retraído y la entrada de la cinta libre (S1 = 0). Ojo: si S1 queda pegado en 1, el alimentador deja de expulsar. ¿Por qué no entra ninguna pieza?',
     s(no(M_RUN), nc(M_FULL), no('T_gap'), no(A.MAG_NOT_EMPTY), no(A.EJ_RET), nc(A.S1_PRESENT)),
     { set: A.EJECTOR }),
   rung('feed_reset',
@@ -111,12 +120,12 @@ export const PROGRAM = [
     p(no(A.EJ_EXT), nc(M_RUN)), { reset: A.EJECTOR }),
 
   rung('track_shift',
-    'Seguimiento: en cada flanco ascendente del encoder (I1.7, un pulso cada 20 mm) se desplaza el registro DB_Seguimiento una celda. M_ENC dura un solo scan y avisa a los desviadores, que van más abajo para leer el registro ya desplazado.',
+    `Seguimiento: en cada flanco ascendente del encoder (I1.7, un pulso cada ${P.encoderPitch} mm) se desplaza el registro DB_Seguimiento una celda. M_ENC dura un solo scan y avisa a los desviadores, que van más abajo para leer el registro ya desplazado.`,
     { pos: A.ENCODER, mem: MEM.EDGE_ENC },
     { call: 'shift', db: DB, len: P.regLen }, { coil: M_ENC }),
 
   rung('ident_settle',
-    'Identificación: con S1 activo corre 50 ms (T_settle) para que la pieza quede completa bajo S1, S2 y S3 antes de leer.',
+    `Identificación: con S1 activo corre ${P.settleMs} ms (T_settle): la pieza avanza hasta quedar centrada bajo S1, S2 y S3 antes de leer.`,
     no(A.S1_PRESENT), { ton: 'T_settle', pt: P.settleMs }),
   rung('ident_write',
     'Al cumplirse T_settle (flanco) se escribe la clase de la pieza en la celda 0: presente, metálica (S2) y roja (S3). Va después del desplazamiento para que la celda 0 quede intacta en este scan.',
@@ -124,7 +133,7 @@ export const PROGRAM = [
     { write: { db: DB, index: 0, fields: { present: true, metal: A.S2_METAL, red: A.S3_RED } } }),
 
   rung('d1_set',
-    `Desviador 1: en el pulso del encoder, si la celda ${D.div1Cell} tiene una pieza metálica, se enclava la ORDEN de extender (M_D1_CMD). Lee la celda ${D.div1Cell} = (200 - 60) / 20. La orden es una memoria, distinta de la salida física Q0.2.`,
+    `Desviador 1: en el pulso del encoder, si la celda ${D.div1Cell} tiene una pieza metálica, se enclava la ORDEN de extender (M_D1_CMD). Lee la celda ${D.div1Cell} = ${cellFormula(P.div1X)}. La orden es una memoria, distinta de la salida física Q0.2.`,
     s(no(M_ENC), no(`${DB}.present[${D.div1Cell}]`), no(`${DB}.metal[${D.div1Cell}]`)),
     { set: M_D1_CMD }),
   rung('d1_reset',
@@ -138,7 +147,7 @@ export const PROGRAM = [
     s(nc(M_D1_CMD), nc(A.D1_RET), nc(M_ESTOP)), { coil: A.D1_RETRACT }),
 
   rung('d2_set',
-    `Desviador 2: en el pulso del encoder, si la celda ${D.div2Cell} tiene una pieza roja y no metálica, se enclava la orden de extender (M_D2_CMD). Lee la celda ${D.div2Cell} = (280 - 60) / 20.`,
+    `Desviador 2: en el pulso del encoder, si la celda ${D.div2Cell} tiene una pieza roja y no metálica, se enclava la orden de extender (M_D2_CMD). Lee la celda ${D.div2Cell} = ${cellFormula(P.div2X)}.`,
     s(no(M_ENC), no(`${DB}.present[${D.div2Cell}]`), no(`${DB}.red[${D.div2Cell}]`), nc(`${DB}.metal[${D.div2Cell}]`)),
     { set: M_D2_CMD }),
   rung('d2_reset',
@@ -160,7 +169,7 @@ export const SUBSYSTEM_RUNGS = Object.freeze({
   arranque: ['estop_set', 'estop_reset', 'watchdog', 'fault_set', 'fault_reset', 'run', 'belt', 'lamp_run', 'lamp_fault'],
   alimentador: ['feed_gap', 'feed_set', 'feed_reset'],
   sensores: ['ident_settle', 'ident_write'],
-  memoria: ['track_shift'],
+  memoria: ['track_shift', 'ident_write', 'd1_set', 'd2_set'],
   desviadores: ['d1_set', 'd1_reset', 'd1_out', 'd1_retract', 'd2_set', 'd2_reset', 'd2_out', 'd2_retract'],
   contadores: ['count_c1', 'count_c2', 'count_c3', 'full', 'lamp_full'],
   scan: 'all',

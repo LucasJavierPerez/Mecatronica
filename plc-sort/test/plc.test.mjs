@@ -164,3 +164,14 @@ test('cloned plc does not count a spurious edge with the enable held high', () =
   scan(copy, { 'I0.0': true }, 10);
   assert.equal(copy.C.C1.cv, 1);
 });
+
+test('falling edge: neg fires once when I0.0 drops, memory follows the operand', () => {
+  const rungs = [
+    { id: 'r1', comment: '', net: { neg: 'I0.0', mem: 'M9.0' }, out: [{ ctu: 'C1', pv: 99, r: 'I0.3' }, { coil: 'Q0.0' }] },
+  ];
+  const plc = createPlc(rungs);
+  const seen = [];
+  for (const v of [false, true, true, false, false, true, false]) seen.push(scan(plc, { 'I0.0': v }, 10).Q['Q0.0']);
+  assert.deepEqual(seen, [false, false, false, true, false, false, true]);
+  assert.equal(plc.C.C1.cv, 2);
+});

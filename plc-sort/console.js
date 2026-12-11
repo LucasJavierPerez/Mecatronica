@@ -91,7 +91,7 @@ function operandLabel(addr) {
   if (/^[TC]/.test(addr) && !/^[TC]\d+\.\d$/.test(addr)) return [addr, '.Q'];
   return [addr, SYM.get(addr) ?? ''];
 }
-const operandOf = (n) => n.no ?? n.nc ?? n.pos;
+const operandOf = (n) => n.no ?? n.nc ?? n.pos ?? n.neg;
 
 // Builds one rung (header + SVG). Returns the node plus the dynamic bindings update() will toggle.
 function buildRung(rung, number, cfg, width) {
@@ -142,6 +142,7 @@ function buildRung(rung, number, cfg, width) {
     sv('line', {x1: cx + gw, y1: y - gh, x2: cx + gw, y2: y + gh}, g);
     if ('nc' in n) sv('line', {x1: cx - gw + 3, y1: y + gh - 2, x2: cx + gw - 3, y2: y - gh + 2}, g);
     if ('pos' in n) sv('text', {x: cx, y: y + fs * 0.35, 'text-anchor': 'middle', 'font-size': fs * 0.95, class: 'tp'}, g, 'P');
+    if ('neg' in n) sv('text', {x: cx, y: y + fs * 0.35, 'text-anchor': 'middle', 'font-size': fs * 0.95, class: 'tp'}, g, 'N');
     operandText(cx, y, operandOf(n), slot - 10);
   };
 
