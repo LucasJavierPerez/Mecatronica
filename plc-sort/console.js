@@ -552,15 +552,13 @@ export function createConsole(app) {
         setCls(row, 'on', !!t.in);
         setText(row.querySelector('b'), `${t.et}/${t.pt}`);
       }
-      C_NAMES.forEach((n, i) => {
+      C_NAMES.forEach((n) => {
         const c = s.C[n];
         if (!c) return;
         const row = rtRows[n];
         row.querySelector('s').style.width = `${Math.min(100, (100 * c.cv) / c.pv)}%`;
         setCls(row, 'on', !!c.q);
         setText(row.querySelector('b'), `${c.cv}/${c.pv}`);
-        const btn = row.querySelector('button');
-        setText(btn, s.chutes[i] > 0 ? `Vaciar ${s.chutes[i]}` : 'Vaciar');
       });
       const fl = [];
       for (const k of ['S1', 'S2', 'S3']) if (s.faults[k]) fl.push(`${k} = ${s.faults[k] === 'stuck1' ? 1 : 0}`);
