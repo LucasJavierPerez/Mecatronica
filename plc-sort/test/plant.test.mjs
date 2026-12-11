@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { P } from '../params.js';
 import { ADDR as A } from '../io.js';
-import { createPlant, stepPlant, sense, emptyChute } from '../plant.js';
+import { createPlant, stepPlant, sense, emptyChute, enqueue } from '../plant.js';
 
 const run = (plant, Q, ms) => { for (let t = 0; t < ms; t += 10) stepPlant(plant, Q, 10); };
 const clean = { S1: null, S2: null, S3: null, d1Blocked: false, d2Blocked: false };
@@ -198,4 +198,39 @@ test('deterministic: same inputs give same state', () => {
     return JSON.stringify(pl);
   };
   assert.equal(mk(), mk());
+});
+
+test('sense clears the diverter blocked flag when faults are null or false', () => {
+  const pl = createPlant({ sequence: [] });
+  sense(pl, { d1Blocked: true, d2Blocked: true }, {});
+  assert.equal(pl.cyl.d1.blocked, true);
+  assert.equal(pl.cyl.d2.blocked, true);
+  sense(pl, null, {});
+  assert.equal(pl.cyl.d1.blocked, false);
+  assert.equal(pl.cyl.d2.blocked, false);
+  sense(pl, { d1Blocked: true }, {});
+  sense(pl, { d1Blocked: false }, {});
+  assert.equal(pl.cyl.d1.blocked, false);
+});
+
+test('emptyChute mutates plant.parts in place', () => {
+  const pl = createPlant({ sequence: ['metal', 'red'] });
+  const ref = pl.parts;
+  pl.parts[0].where = 'chute1';
+  pl.chutes[0] = 1;
+  emptyChute(pl, 0);
+  assert.equal(pl.parts, ref);
+  assert.equal(ref.length, 1);
+  assert.equal(pl.chutes[0], 0);
+});
+
+test('enqueue appends a magazine part with a fresh id', () => {
+  const pl = createPlant({ sequence: ['metal'] });
+  const part = enqueue(pl, 'black');
+  assert.equal(pl.parts.length, 2);
+  assert.equal(part.kind, 'black');
+  assert.equal(part.where, 'magazine');
+  assert.notEqual(part.id, pl.parts[0].id);
+  emptyChute(pl, 0);
+  assert.equal(enqueue(pl, 'red').id !== part.id, true);
 });

@@ -25,6 +25,7 @@ export function createPlant({ sequence }) {
       d1: { pos: 0, blocked: false },
       d2: { pos: 0, blocked: false },
     },
+    nextId: sequence.length,
     chutes: [0, 0, 0],
     buttons: { start: false, stop: false, estop: false, reset: false },
   };
@@ -130,9 +131,9 @@ export function sense(plant, faults, forces) {
     [A.ENCODER]: ((plant.beltPos % pitch) + pitch) % pitch < pitch / 2,
   };
 
+  d1.blocked = !!faults?.d1Blocked;
+  d2.blocked = !!faults?.d2Blocked;
   if (faults) {
-    d1.blocked = !!faults.d1Blocked;
-    d2.blocked = !!faults.d2Blocked;
     for (const [name, addr] of [['S1', A.S1_PRESENT], ['S2', A.S2_METAL], ['S3', A.S3_RED]]) {
       if (faults[name] === 'stuck0') inputs[addr] = false;
       else if (faults[name] === 'stuck1') inputs[addr] = true;
@@ -147,5 +148,15 @@ export function sense(plant, faults, forces) {
 // Operator empties chute i (0-based): counter to zero, its parts disappear.
 export function emptyChute(plant, i) {
   plant.chutes[i] = 0;
-  plant.parts = plant.parts.filter((p) => p.where !== `chute${i + 1}`);
+  const where = `chute${i + 1}`;
+  for (let k = plant.parts.length - 1; k >= 0; k--) {
+    if (plant.parts[k].where === where) plant.parts.splice(k, 1);
+  }
+}
+
+// Appends a part to the end of the operator queue (ids never repeat).
+export function enqueue(plant, kind) {
+  const part = { id: plant.nextId++, kind, where: 'magazine', x: 0, y: 0, fallT: 0 };
+  plant.parts.push(part);
+  return part;
 }
