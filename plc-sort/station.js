@@ -16,6 +16,7 @@
 import * as THREE from 'three';
 import {ADDR as A} from './io.js';
 import {G, P} from './params.js';
+import {MEM} from './program.js';
 import {COL} from './stage.js';
 
 const V3 = THREE.Vector3;
@@ -88,6 +89,7 @@ const MAT = {
   chamberOff: new THREE.MeshStandardMaterial({color: '#9fb4c4', transparent: true, opacity: 0.35, roughness: 0.6, depthWrite: false, side: THREE.DoubleSide}),
   chamberHold: new THREE.MeshStandardMaterial({color: '#d9c58a', transparent: true, opacity: 0.45, roughness: 0.6, depthWrite: false, side: THREE.DoubleSide}),
   beamOff: new THREE.MeshBasicMaterial({color: '#4f86b0', transparent: true, opacity: 0.24, depthWrite: false, side: THREE.DoubleSide}),
+  jam: std(COL.alarm, {emissive: COL.alarm, emissiveIntensity: 0.45, roughness: 0.5}),
   beamOn: new THREE.MeshBasicMaterial({color: ACCENT, transparent: true, opacity: 0.55, depthWrite: false, side: THREE.DoubleSide}),
   barrelCut: std('#a7adb3', {metalness: 0.9, roughness: 0.5, envMapIntensity: 0.6, side: THREE.DoubleSide}),
 };
@@ -204,14 +206,16 @@ export function createStation(scene) {
     t.anisotropy = DEC.aniso;
     return t;
   })();
+  const BELT_SUBS = ['base', 'alimentador', 'sensores', 'memoria', 'desviadores']; // solid wherever the parts ride on it
   const beltTopMat = std('#ffffff', {roughness: 0.85});
   beltTopMat.map = beltTex;
   const slab = put(new THREE.BoxGeometry(L, G.beltThick, P.beltWidth), [MAT.belt, MAT.belt, beltTopMat, MAT.beltBack, MAT.belt, MAT.belt], 'base');
   slab.position.set(L / 2, HB - G.beltThick / 2, 0);
   slab.userData.base = slab.material;
+  slab.userData.subs = BELT_SUBS;
   const drumR = G.rollerR - G.beltThick;
   const drumY = HB - G.rollerR;
-  for (const dx of [G.rollerR, L - G.rollerR]) cyl(drumR, P.beltWidth - DEC.drumInset, 'z', dx, drumY, 0, MAT.beltBack, 'base');
+  for (const dx of [G.rollerR, L - G.rollerR]) cyl(drumR, P.beltWidth - DEC.drumInset, 'z', dx, drumY, 0, MAT.beltBack, 'base').userData.subs = BELT_SUBS;
   box(L - 2 * G.rollerR, DEC.returnT, P.beltWidth - DEC.drumInset, L / 2, drumY - drumR + DEC.returnT / 2, 0, MAT.beltBack, 'base');
 
   // motor at the exit drum (-z side); lit when Q0.0
@@ -281,6 +285,7 @@ export function createStation(scene) {
   // A cylinder along z. Its front cap is at z = zc; the plate (pusher/paddle) back face is rodExp ahead of it at rest.
   const CY = G.cyl;
   function buildCylinder({x, zc, axisY, plate, sub, double}) {
+    const first = meshes.length;
     const grp = new THREE.Group();
     grp.position.set(x, axisY, 0);
     root.add(grp);
@@ -327,7 +332,15 @@ export function createStation(scene) {
     const hs = axisY - CY.r - outTop;
     for (const z of [zc - CY.len + DEC.saddleRear, zc - DEC.saddleFront]) box(DEC.saddleW, hs, DEC.saddleD, 0, outTop + hs / 2 - axisY, z, MAT.aluDark, sub, grp);
     let cut = false;
+    // jammed (the PLC latched the fault because of this cylinder): barrel, caps and paddle turn alarm red
+    const shell = meshes.slice(first).filter((m) => m.userData.base === MAT.alu || m.userData.base === MAT.aluDark).map((m) => [m, m.userData.base]);
+    let jam = false;
     return {
+      setJam(on) {
+        if (on === jam) return;
+        jam = on;
+        for (const [m, mat] of shell) setBase(m, on ? MAT.jam : mat);
+      },
       grp,
       reeds,
       setPos(p) {
@@ -722,6 +735,10 @@ export function createStation(scene) {
     cylEj.setPressure(...(Q[A.EJECTOR] ? ['on', 'off'] : ['off', 'off']));
     cylD1.setPressure(...press(!!Q[A.D1_EXTEND], !!Q[A.D1_RETRACT]));
     cylD2.setPressure(...press(!!Q[A.D2_EXTEND], !!Q[A.D2_RETRACT]));
+    const M = (state.plc ?? state).M ?? {};
+    const jam = M[MEM.M_FAULT] ? (M[MEM.M_D1_CMD] && !I[A.D1_EXT] ? 1 : M[MEM.M_D2_CMD] && !I[A.D2_EXT] ? 2 : 0) : 0;
+    cylD1.setJam(jam === 1);
+    cylD2.setJam(jam === 2);
     const reedAddr = [[A.EJ_RET, A.EJ_EXT], [A.D1_RET, A.D1_EXT], [A.D2_RET, A.D2_EXT]];
     [cylEj, cylD1, cylD2].forEach((c, i) => c.reeds.forEach((r, j) => lightLed(r, !!I[reedAddr[i][j]])));
 

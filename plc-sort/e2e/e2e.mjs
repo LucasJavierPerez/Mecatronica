@@ -47,7 +47,7 @@ await page.waitForFunction(() => window.LIVE.Q['Q0.7'] === true);
 const lamp = await page.evaluate(() => ({fault: window.LIVE.Q['Q0.7'], i02: window.LIVE.inputs['I0.2']}));
 if (lamp.fault !== true || lamp.i02 !== false) fail(`FAULT/I0.2 ${JSON.stringify(lamp)}`);
 // the console shows it: the Q0.7 chip is lit and the I0.2 chip is not
-const chipOn = (addr) => page.evaluate((a) => [...document.querySelectorAll('.chip')].find((c) => c.querySelector('b')?.textContent.trim() === a)?.classList.contains('on'), addr);
+const chipOn = (addr) => page.evaluate((a) => document.querySelector(`.chip[data-addr="${a}"]`)?.classList.contains('on'), addr);
 if (!(await chipOn('Q0.7'))) fail('Q0.7 (FAULT) chip not lit');
 if (await chipOn('I0.2')) fail('I0.2 chip still lit');
 console.log('E-stop: Q0.7 on, I0.2 off');
@@ -89,6 +89,29 @@ await idle.click('.tchip');
 const resumed = await idle.evaluate(() => ({scans: window.LIVE.scans, run: window.LIVE.plc.M['M0.0']}));
 if (resumed.scans < scansBefore || resumed.run !== true) fail(`live session lost across the tour: ${JSON.stringify(resumed)} vs ${scansBefore} scans`);
 console.log('takeover resumes the live session');
+
+// a jammed diverter: the state panel names it, and following the marked control each time brings the line back
+const jam = await browser.newPage({viewport: {width: 1366, height: 768}, deviceScaleFactor: 1});
+jam.setDefaultTimeout(60000);
+jam.on('pageerror', (e) => errors.push(e.message));
+await jam.goto(`file://${file}?notour&tier=2&idle=600000`);
+await jam.click('.faults [data-f="d1Blocked:true"]');
+await jam.click('button[data-b="start"]');
+await jam.waitForFunction(() => document.querySelector('.state').dataset.level === 'alarm');
+const title = await jam.$eval('.state .st', (e) => e.textContent);
+if (title !== 'Desviador 1 trabado') fail(`state panel says "${title}"`);
+const followed = [];
+for (let i = 0; i < 3; i++) {
+  await jam.waitForFunction((prev) => {
+    const b = document.querySelector('.plc button.next');
+    return b && b.textContent !== prev;
+  }, followed.at(-1) ?? null);
+  if (i === 1) await jam.waitForFunction(() => !window.LIVE.plc.M['M0.5']); // the freed stroke ends before RESET
+  followed.push(await jam.$eval('.plc button.next', (e) => e.textContent));
+  await jam.click('.plc button.next');
+}
+await jam.waitForFunction(() => document.querySelector('.state').dataset.level === 'run');
+console.log(`fault recovery: ${followed.join(' -> ')}`);
 
 if (errors.length) fail(`page errors: ${errors.join(' | ')}`);
 await browser.close();

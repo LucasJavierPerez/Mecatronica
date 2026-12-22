@@ -6,8 +6,7 @@
 // Debug / capture params: ?render (frozen clock, window.seek(t) renders the tour at t), ?tier=N, ?notour (start
 // in live mode), ?cut=1, ?iso=<sub>, ?mode=ladder|io, ?sub=<sub> (the last four need ?notour),
 // ?az= ?el= ?d= ?tx= ?ty= ?tz= (hero camera).
-// Console modes 'ladder' and 'io' cover the screen with panels, so the 3D is dimmed (CSS opacity) and redrawn
-// only every 3rd frame there; 'default' shows it at full strength.
+// Console modes 'ladder' and 'io' cover the screen with panels, so the 3D is hidden and not drawn at all there.
 import * as THREE from 'three';
 import {warmComposer} from 'teardown-kit/warm.js';
 import {createStage, TIERS} from './stage.js';
@@ -18,7 +17,7 @@ import {createCallouts} from './callouts.js';
 import {CALLOUT} from './params.js';
 import {DURATION, SIM_OPTS, makeCursor, ss, tourAt} from './film.js';
 
-const LAYOUT = {w: 1600, h: 900, free: {x0: 290, x1: 940, y0: 64, y1: 600}}; // free area left by the console
+const LAYOUT = {w: 1600, h: 900, }; // the console's grid; each camera pose says where on it (fx, fy) its look-at point lands
 const STEP_MS = 1200;
 const STEP_PHASES = [['read', 0.25], ['exec', 0.75], ['write', 1]]; // phase ends as fractions of STEP_MS
 const CAM_MS = 900;
@@ -95,7 +94,7 @@ export function runLive() {
   let shown = null; // what the console / station drew last (a Frame in the tour, the Sim live)
 
   // ------------------------------------------------------------------------------------------ camera
-  const HERO = {tx: 0.3, ty: 0.1, tz: 0.03, az: 0.55, el: 0.5, d: 2.7};
+  const HERO = {tx: 0.3, ty: 0.1, tz: 0.03, az: 0.55, el: 0.5, d: 1.88, fx: 765, fy: 385};
   const cam = {...HERO};
   for (const k of Object.keys(cam)) cam[k] = num(k, cam[k]);
   const a = station.anchors;
@@ -104,9 +103,9 @@ export function runLive() {
     vs.forEach((v) => c.add(v));
     return c.divideScalar(vs.length);
   };
-  const look = (pts, az, el, d) => {
+  const look = (pts, az, el, d, fy = 375) => {
     const c = mid(...pts);
-    return {tx: c.x, ty: c.y, tz: c.z, az, el, d};
+    return {tx: c.x, ty: c.y, tz: c.z, az, el, d, fx: 606, fy};
   };
   // per-subsystem views built from the station anchors (az 0 looks from +z, the pushbutton side)
   const VIEWS = {
@@ -114,7 +113,7 @@ export function runLive() {
     alimentador: look([a.magazine, a.ejector], -0.7, 0.5, 1.7),
     sensores: look([a.sensorS1, a.sensorS2, a.sensorS3, a.sensorExit], 0.5, 0.4, 1.6),
     memoria: look([a.identZone, a.diverter2Belt], 0.45, 0.6, 1.5), // identification zone -> diverter 2: where the register lives
-    desviadores: look([a.diverter1, a.diverter2, a.paddle1, a.paddle2, a.valves], -0.35, 0.55, 1.6),
+    desviadores: look([a.diverter1, a.diverter2, a.paddle1, a.paddle2, a.valves], -0.35, 0.55, 1.45, 290),
     contadores: look([a.chute1, a.chute2, a.chute3], 0.55, 0.45, 2.2),
     scan: HERO,
   };
@@ -136,11 +135,15 @@ export function runLive() {
     const w = innerWidth;
     const h = innerHeight;
     stage.resize(w, h, Math.min(devicePixelRatio || 1, TIERS[tier].pr));
-    // shift the projection so the look-at point lands at the centre of the console's free area
+    aim();
+  };
+  // shift the projection so the look-at point lands at (fx, fy) of the console's grid, clear of its panels
+  const aim = () => {
+    const w = innerWidth;
+    const h = innerHeight;
     const s = Math.min(w / LAYOUT.w, h / LAYOUT.h);
-    const {x0, x1, y0, y1} = LAYOUT.free;
-    const cx = (w - LAYOUT.w * s) / 2 + ((x0 + x1) / 2) * s;
-    const cy = (h - LAYOUT.h * s) / 2 + ((y0 + y1) / 2) * s;
+    const cx = (w - LAYOUT.w * s) / 2 + cam.fx * s;
+    const cy = (h - LAYOUT.h * s) / 2 + cam.fy * s;
     stage.camera.setViewOffset(w, h, w / 2 - cx, h / 2 - cy, w, h);
   };
   stage.setTier(tier);
@@ -152,6 +155,7 @@ export function runLive() {
   const view = {sub: null, mode: 'default'};
   const setSub = (name) => {
     view.sub = name;
+    ui.dataset.sub = name ?? '';
     con.setSubsystem(name);
   };
   const toLayout = (v) => {
@@ -177,16 +181,18 @@ export function runLive() {
 
   function setModeView(m) {
     view.mode = m;
+    ui.dataset.mode = m;
     con.setMode(m);
     canvas.classList.toggle('dim', m !== 'default');
   }
 
   // ------------------------------------------------------------------------------------------ tour
   // Where the cursor goes: the centre of each console control the script presses, in the 1600 x 900 layout.
-  // Measured while the console is in its default mode (the other modes move or hide the controls).
+  // Measured while the console shows the overview (the other views move or hide the controls).
   let cursorAt = null;
   const measureSpots = () => {
-    if (app.querySelector('.plc').dataset.mode !== 'default') return;
+    const plc = app.querySelector('.plc');
+    if (plc.dataset.mode !== 'default' || plc.dataset.sub) return; // the overview is where every control is on screen
     const r0 = ui.getBoundingClientRect();
     const k = r0.width / 1600;
     const at = (sel) => {
@@ -195,7 +201,7 @@ export function runLive() {
       const r = el.getBoundingClientRect();
       return [(r.left + r.width / 2 - r0.left) / k, (r.top + r.height / 2 - r0.top) / k];
     };
-    const spots = {fault: at('.faults select')};
+    const spots = {fault: at('.faults [data-f="d1Blocked:true"]')};
     for (const b of ['start', 'stop', 'reset', 'estop']) spots[b] = at(`.pb [data-b="${b}"]`);
     for (const [name] of SUBSYSTEMS) spots[`sub:${name}`] = at(`.subs [data-sub="${name}"]`);
     for (const m of ['default', 'ladder', 'io']) spots[`mode:${m}`] = at(`.tabs [data-mode="${m}"]`);
@@ -218,7 +224,6 @@ export function runLive() {
     if (rung === null) markRung();
     if (applied.mode !== tt.mode) {
       applied.mode = tt.mode;
-      ui.dataset.mode = tt.mode;
       setModeView(tt.mode);
     }
     if (applied.sub !== tt.subsystem) {
@@ -356,6 +361,7 @@ export function runLive() {
   con.on('subsystem', (name) => {
     station.isolate(name);
     view.sub = name;
+    ui.dataset.sub = name ?? '';
     flyTo(name ? VIEWS[name] : HERO);
   });
 
@@ -442,12 +448,12 @@ export function runLive() {
   }
 
   // ------------------------------------------------------------------------------------------ frame
-  let drawn = 0;
   const draw = (state) => {
     shown = state;
     con.update(state);
-    if (canvas.classList.contains('dim') && drawn++ % 3) return;
+    if (view.mode !== 'default') return callouts.update(false, ''); // the panels cover the whole screen: draw no 3D
     station.update(state);
+    aim();
     stage.frame(cam);
     const show = view.mode === 'default' && view.sub === null && !tween && nearHero();
     callouts.update(show, `${innerWidth}x${innerHeight}:${Object.keys(HERO).map((k) => cam[k].toFixed(3)).join()}`);
@@ -471,7 +477,6 @@ export function runLive() {
     }
     measureSpots();
     tourClock = clamp(t, 0, DURATION);
-    drawn = 0;
     drawTour(tourClock);
   };
   window.SIMSTATE = () => (tour ? shown : live);

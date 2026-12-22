@@ -6,6 +6,7 @@ import { createPlc, scan } from './plc.js';
 import { PROGRAM } from './program.js';
 import { createPlant, stepPlant, sense, emptyChute, enqueue } from './plant.js';
 import { P } from './params.js';
+import { nextSpot } from './spotlight.js';
 
 const KINDS = ['metal', 'red', 'black'];
 export const MAX_SCANS_PER_ADVANCE = 100;
@@ -37,6 +38,7 @@ export function createSim({ sequence = [], seed = 1, refill = null } = {}) {
     inputs: {},
     Q: { ...plc.Q },
     trace: {},
+    spot: null, // the rung that acted last (spotlight.js); display only
     faults: { S1: null, S2: null, S3: null, d1Blocked: false, d2Blocked: false },
     forces: {},
     phase: 'read',
@@ -58,6 +60,7 @@ export function stepScan(sim) {
   sim.phase = 'exec';
   const { Q, trace } = scan(sim.plc, sim.inputs, P.scanMs);
   sim.Q = Q;
+  sim.spot = nextSpot(sim.spot, sim.trace, trace, sim.plc.M, sim.t);
   sim.trace = trace;
   sim.phase = 'write';
   stepPlant(sim.plant, Q, P.scanMs);
@@ -126,6 +129,7 @@ function frame(sim, t) {
     C: plc.C,
     DB: plc.DB,
     trace: sim.trace,
+    spot: sim.spot,
     scanPhase: sim.phase,
     buttons: plant.buttons,
     faults: sim.faults,

@@ -9,7 +9,7 @@ import {Pass} from 'three/addons/postprocessing/Pass.js';
 import {RenderPass} from 'three/addons/postprocessing/RenderPass.js';
 
 const V3 = THREE.Vector3;
-export const COL = {bg: '#eceae4', ground: '#e4e1d9', shadow: '#5b564c', accent: '#e3562a'};
+export const COL = {bg: '#eceae4', ground: '#e4e1d9', shadow: '#5b564c', accent: '#1f9e4d', alarm: '#d0271d'};
 
 // samples: MSAA of the composer targets, ao: GTAO on, shadow: shadow map size, pr: max pixel ratio
 export const TIERS = [

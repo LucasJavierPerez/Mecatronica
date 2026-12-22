@@ -200,7 +200,7 @@ ladder (rung-by-rung evaluation cursor) at a readable pace.
 ## 11. Left to the builder
 
 - Exact LD representation of the FIFO, and rung layout/count, as long as the logic is correct and visible.
-- Visual style within the skill's taste rules (light studio, one accent = the energised element).
+- Visual style within the skill's taste rules (light studio, green = energised, as in TIA Portal; red = fault or emergency only).
 - Camera views, callout placement, quality tiers, tour timing.
 - Collision fixes via the parameter block.
 - Test strategy for `plc.js`/`plant.js`/`sim.js` (they are pure and should have unit tests: self-holding, E-stop,
