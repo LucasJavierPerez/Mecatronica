@@ -10,6 +10,8 @@ import {PROGRAM, SUBSYSTEM_RUNGS, MEM, MEM_DESC} from './program.js';
 import {D, P} from './params.js';
 import {ADDR as A} from './io.js';
 import {COL} from './stage.js';
+import {SPOTS} from './spotlight.js';
+import {diagnose} from './diagnosis.js';
 
 export const SUBSYSTEMS = [
   ['arranque', 'Arranque y paro'],
@@ -21,13 +23,13 @@ export const SUBSYSTEMS = [
   ['scan', 'Ciclo de scan'],
 ];
 const MODES = [['default', 'Vista'], ['ladder', 'Ladder'], ['io', 'E/S']];
-const PIECES = [['metal', 'Metal'], ['red', 'Plástico rojo'], ['black', 'Plástico negro'], ['random', 'Aleatoria']];
+const PIECES = [['metal', 'Metal'], ['red', 'Rojo'], ['black', 'Negro'], ['random', 'Al azar']];
+// one row per device: [label, [button text, fault key, value when on, value when off], ...]
 const FAULTS = [
-  ['S1:stuck0', 'S1 trabado en 0'], ['S1:stuck1', 'S1 trabado en 1'],
-  ['S2:stuck0', 'S2 trabado en 0'], ['S2:stuck1', 'S2 trabado en 1'],
-  ['S3:stuck0', 'S3 trabado en 0'], ['S3:stuck1', 'S3 trabado en 1'],
-  ['d1Blocked', 'Desviador 1 bloqueado'], ['d2Blocked', 'Desviador 2 bloqueado'],
-  ['clear', 'Quitar fallas'],
+  ['S1 capacitivo', ['en 0', 'S1', 'stuck0', null], ['en 1', 'S1', 'stuck1', null]],
+  ['S2 inductivo', ['en 0', 'S2', 'stuck0', null], ['en 1', 'S2', 'stuck1', null]],
+  ['S3 óptico', ['en 0', 'S3', 'stuck0', null], ['en 1', 'S3', 'stuck1', null]],
+  ['Desviador', ['1', 'd1Blocked', true, false], ['2', 'd2Blocked', true, false]],
 ];
 const BUTTONS = [['start', 'MARCHA'], ['stop', 'PARO'], ['reset', 'RESET'], ['estop', 'PARADA DE EMERGENCIA']];
 const PHASES = [['read', 'Leer entradas'], ['exec', 'Ejecutar programa'], ['write', 'Escribir salidas']];
@@ -35,8 +37,8 @@ const T_NAMES = ['T_gap', 'T_settle', 'T_wd'];
 const C_NAMES = ['C1', 'C2', 'C3'];
 const REG_FIELDS = [['present', 'Presente'], ['metal', 'Metal'], ['red', 'Rojo']];
 const LADDER_CFG = {
-  default: {slot: 80, fs: 14, gh: 12, boxW: 150},
-  ladder: {slot: 150, fs: 22, gh: 18, boxW: 270},
+  default: {slot: 80, fs: 14, gh: 12, boxW: 182},
+  ladder: {slot: 150, fs: 22, gh: 18, boxW: 286},
 };
 
 const SYM = new Map([...INPUTS, ...OUTPUTS].map((p) => [p.addr, p.sym]));
@@ -218,7 +220,7 @@ function buildBox(svg, o, x, y, w, bh, cfg, key, bind) {
   const txt = (i, text, cls = 'tb', dx = 8) => sv('text', {x: x + dx, y: y + fs + 6 + i * lh, 'font-size': fs, class: cls}, g, text);
   if (o.ton) {
     txt(0, 'TON', 'tbh');
-    txt(0, o.ton, 'tb', w / 2 - 6);
+    txt(0, o.ton, 'tb', 8 + fs * 2.5);
     txt(1, 'IN', 'tm');
     txt(2, `PT ${o.pt} ms`);
     const et = txt(3, '');
@@ -228,7 +230,7 @@ function buildBox(svg, o, x, y, w, bh, cfg, key, bind) {
     sv('text', {x: x + w - 12 - fs * 0.9, y: y + fs + 6, 'font-size': fs, 'text-anchor': 'end', class: 'tm'}, g, 'Q');
   } else if (o.ctu) {
     txt(0, 'CTU', 'tbh');
-    txt(0, o.ctu, 'tb', w / 2 - 6);
+    txt(0, o.ctu, 'tb', 8 + fs * 2.5);
     txt(1, 'CU', 'tm');
     txt(2, `PV ${o.pv}`);
     const cv = txt(3, '');
@@ -263,7 +265,7 @@ export function createConsole(app) {
   let autoLadder = false; // the Ciclo de scan button put the console in Ladder mode by itself
   let stepCursor = null; // {phase, rungId} while a single-scan (Paso) animation plays; overrides the strip phase
 
-  const root = h(`<div class="plc" data-mode="default"></div>`);
+  const root = h(`<div class="plc" data-mode="default" data-sub=""></div>`);
   root.style.setProperty('--accent', COL.accent);
   app.appendChild(root);
   const fit = () => {
@@ -295,6 +297,10 @@ export function createConsole(app) {
     const k = e.target.dataset?.mode;
     if (k) {
       autoLadder = false;
+      if (k === 'default' && subsystem === 'scan') { // back from Ciclo de scan: the plain overview
+        setSubsystem(null);
+        emit('subsystem', null);
+      }
       setMode(k);
       emit('mode', k);
     }
@@ -362,53 +368,60 @@ export function createConsole(app) {
   }
 
   // ---- next part
-  const piece = panel('piece', 'Próxima pieza', PIECES.map(([k, l]) => `<button data-kind="${k}">${l}</button>`).join(''), col);
+  const piece = panel('piece', 'Próxima pieza', PIECES.map(([k, l]) => `<button data-kind="${k}"><i class="pc ${k}"></i>${l}</button>`).join(''), col);
   piece.addEventListener('click', (e) => {
-    const k = e.target.dataset?.kind;
+    const btn = e.target.closest('button');
+    const k = btn?.dataset.kind;
     if (!k) return;
-    piece.querySelectorAll('button').forEach((b) => b.classList.toggle('sel', b === e.target));
+    piece.querySelectorAll('button').forEach((b) => b.classList.toggle('sel', b === btn));
     emit('nextPart', k);
   });
 
-  // ---- faults and forces
-  const faults = panel('faults', 'Fallas', `<select><option value="">Inyectar falla…</option>${FAULTS.map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select><p class="fl"></p><p class="fo"></p>`, col);
-  const faultSel = faults.querySelector('select');
-  const faultLine = faults.querySelector('.fl');
+  // ---- faults and forces: each button switches its fault on and off
+  const faults = panel('faults', 'Provocar una falla', `<div class="fg">${FAULTS.map(([label, ...bs]) => `<span>${label}</span>${bs.map(([l, k, on]) => `<button data-f="${k}:${on}" title="${label}: trabado ${l}">${l}</button>`).join('')}`).join('')}</div><button class="fx">Quitar fallas</button><p class="fo"></p>`, col);
+  const faultEls = FAULTS.flatMap(([, ...bs]) => bs).map(([, key, on, off]) => ({key, on, off, el: faults.querySelector(`[data-f="${key}:${on}"]`)}));
+  const clearFaults = faults.querySelector('.fx');
   const forceLine = faults.querySelector('.fo');
-  faultSel.addEventListener('change', () => {
-    const v = faultSel.value;
-    faultSel.selectedIndex = 0;
-    if (!v) return;
-    if (v === 'clear') {
-      for (const key of ['S1', 'S2', 'S3']) emit('fault', {key, value: null});
-      for (const key of ['d1Blocked', 'd2Blocked']) emit('fault', {key, value: false});
-    } else if (v.includes(':')) {
-      const [key, value] = v.split(':');
-      emit('fault', {key, value});
-    } else emit('fault', {key: v, value: true});
+  for (const f of faultEls) f.el.addEventListener('click', () => emit('fault', {key: f.key, value: last?.faults?.[f.key] === f.on ? f.off : f.on}));
+  clearFaults.addEventListener('click', () => {
+    for (const f of faultEls) emit('fault', {key: f.key, value: f.off});
   });
 
+  // ---- state of the line: what is happening, why, and the next steps (diagnosis.js)
+  const statePnl = panel('state', '', '<b class="st"></b><p class="sc"></p><ol class="ss"></ol>');
+  const [stTitle, stCause, stSteps] = statePnl.children;
+  const side = h('<div class="ovr"></div>'); // right column of the overview
+  root.appendChild(side);
+
   // ---- timers and counters (+ empty chute)
-  const rt = panel('rt', 'Temporizadores y contadores', `
-    ${T_NAMES.map((n) => `<div class="row" data-t="${n}"><span>${n}</span><u><s></s></u><b></b></div>`).join('')}
-    ${C_NAMES.map((n, i) => `<div class="row" data-c="${n}"><span>${n} · R${i + 1}</span><u><s></s></u><b></b><button data-chute="${i}" title="Vaciar rampa ${i + 1}">Vaciar</button></div>`).join('')}`, col);
+  const rt = panel('rt', 'Contadores y tiempos', `
+    ${C_NAMES.map((n, i) => `<div class="row" data-c="${n}"><i class="pc ${PIECES[i][0]}"></i><span>Rampa ${i + 1}</span><u><s></s></u><b></b><button data-chute="${i}" title="Vaciar rampa ${i + 1}">Vaciar</button></div>`).join('')}
+    ${T_NAMES.map((n) => `<div class="row" data-t="${n}"><span>${n}</span><u><s></s></u><b></b></div>`).join('')}`, side);
   rt.addEventListener('click', (e) => {
     const i = e.target.dataset?.chute;
     if (i !== undefined) emit('emptyChute', Number(i));
   });
   const rtRows = Object.fromEntries([...rt.querySelectorAll('.row')].map((r) => [r.dataset.t ?? r.dataset.c, r]));
 
-  // ---- tracking register
+  // ---- tracking register: the part each cell stands for, then the three bits the PLC really stores
   const regCells = {};
-  const reg = panel('reg', 'DB_Seguimiento', `
-    <span class="tag" style="left:${76 + D.div1Cell * 36}px">D1</span><span class="tag" style="left:${76 + D.div2Cell * 36}px">D2</span>
+  const isMk = (i) => (i === D.div1Cell || i === D.div2Cell ? ' mk' : '');
+  const cells = (fn) => Array.from({length: P.regLen}, (_, i) => fn(i)).join('');
+  const reg = panel('reg', '', `<h3>Memoria de clasificación <small>DB_Seguimiento</small></h3>
     <div class="regg">
-      <span></span>${Array.from({length: 16}, (_, i) => `<i class="ix${i === D.div1Cell || i === D.div2Cell ? ' mk' : ''}">${i}</i>`).join('')}
-      ${REG_FIELDS.map(([f, l]) => `<span class="rl">${l}</span>${Array.from({length: 16}, (_, i) => `<i class="c${i === D.div1Cell || i === D.div2Cell ? ' mk' : ''}" data-f="${f}" data-i="${i}"></i>`).join('')}`).join('')}
+      <span class="rl">Celda</span>${cells((i) => `<i class="ix${isMk(i)}">${i === D.div1Cell ? 'D1' : i === D.div2Cell ? 'D2' : i}</i>`)}
+      <span class="rl">Pieza</span>${cells((i) => `<i class="rp${isMk(i)}"><i class="pc"></i></i>`)}
+      ${REG_FIELDS.map(([f, l]) => `<span class="rl">${l}</span>${cells((i) => `<i class="c${isMk(i)}" data-f="${f}" data-i="${i}"></i>`)}`).join('')}
     </div>`);
   reg.querySelectorAll('i.c').forEach((c) => {
     (regCells[c.dataset.f] ??= [])[Number(c.dataset.i)] = c;
   });
+  const regParts = [...reg.querySelectorAll('.rp .pc')];
+
+  // ---- the rung that acted last (overview only; spotlight.js picks it)
+  const spot = panel('spot', '', '<h3>El PLC acaba de ejecutar</h3><p class="sx"></p><div class="sr"></div>');
+  const [, spotText, spotBox] = spot.children;
+  let spotRung = null; // {id, wire, boxes} drawn now
 
   // ---- Desviadores: the 5/2 valve of each diverter, its two solenoids live, and the force the cylinder develops
   const bar = P.cyl.pressure * 10; // MPa -> bar
@@ -458,17 +471,11 @@ export function createConsole(app) {
   }));
   const hint = panel('hint', '', 'Ciclo de scan: tocá <b>Paso</b> para avanzar un solo ciclo y ver cómo se leen las entradas, se ejecuta el programa y se escriben las salidas.');
 
-  // ---- I/O mini table (default view): LED chips
+  // ---- I/O LEDs as on the front of the PLC: one row per byte, bits 0 to 7 (names in the tooltip and in E/S)
   const chipEls = new Map();
-  const chip = (p, i, rowsPer, c0) => {
-    const e = h(`<div class="chip" style="grid-column:${c0 + Math.floor(i / rowsPer)};grid-row:${(i % rowsPer) + 2}" title="${p.desc}"><i class="led"></i><b>${p.addr}</b><span>${p.sym}</span><em>F</em></div>`);
-    chipEls.set(p.addr, e);
-    return e;
-  };
-  const mini = panel('mini', '', '<div class="mg"><h4 style="grid-column:1/3">Entradas</h4><h4 style="grid-column:3/5">Salidas</h4></div>');
-  const mg = mini.firstElementChild;
-  INPUTS.forEach((p, i) => mg.appendChild(chip(p, i, 8, 1)));
-  OUTPUTS.forEach((p, i) => mg.appendChild(chip(p, i, 5, 3)));
+  const byteRow = (list, prefix) => `<span>${prefix}</span>${list.map((p) => `<i class="chip" data-addr="${p.addr}" title="${p.addr} ${p.sym}: ${p.desc}"><i class="led"></i>${p.addr.slice(-1)}</i>`).join('')}`;
+  const leds = panel('leds', 'Entradas y salidas', ['I0', 'I1', 'Q0', 'Q1'].map((b) => `<div class="by">${byteRow([...INPUTS, ...OUTPUTS].filter((p) => p.addr.startsWith(`${b}.`)), b)}</div>`).join(''), side);
+  leds.querySelectorAll('.chip').forEach((e) => chipEls.set(e.dataset.addr, e));
 
   // ---- full I/O mode
   const ioIn = panel('io-in', 'Entradas · clic en una fila: forzar 1 → 0 → libre', `<table><thead><tr><th>Dir.</th><th>Símbolo</th><th>Descripción</th><th>Estado</th><th>F</th></tr></thead><tbody></tbody></table>`);
@@ -558,6 +565,57 @@ export function createConsole(app) {
   }
 
   // ---------------------------------------------------------------- update (cheap: classes and text only)
+  const overview = () => mode === 'default' && !subsystem;
+  function paintRung(r, tr, s) {
+    for (const w of r.wire) {
+      const v = w.src === true || !!tr[w.src];
+      if (w.v !== v) {
+        w.v = v;
+        w.el.classList.toggle('on', v);
+      }
+    }
+    for (const list of r.boxes) {
+      for (const d of list) {
+        if (d.get) setText(d.el, d.get(s));
+        else setCls(d.el, 'on', d.q(s));
+      }
+    }
+  }
+  function paintSpot(sp, s) {
+    if (spotRung?.id !== sp?.id) {
+      const idx = LAD_PROGRAM.findIndex((r) => r.id === sp?.id);
+      spotRung = idx < 0 ? null : buildRung(LAD_PROGRAM[idx], idx + 1, LADDER_CFG.default, 606);
+      spotBox.replaceChildren(...(spotRung ? [spotRung.root] : []));
+    }
+    setText(spotText, sp ? SPOTS[sp.id].text : 'Todavía nada: apretá MARCHA y acá vas a ver el segmento que actúa.');
+    // still conducting: live flow. Otherwise the flow of the scan in which it fired (a single 10 ms scan, most times)
+    const now = s.trace[sp?.id];
+    if (spotRung) paintRung(spotRung, now?.[`${sp.id}.net`] ? now : sp.trace, s);
+  }
+  // The line's state, the cause and the steps, with the control to use next marked on the console.
+  let stKey = '';
+  let nextOn = null;
+  function paintState(s) {
+    const d = diagnose(s);
+    const key = JSON.stringify(d);
+    if (key === stKey) return;
+    stKey = key;
+    statePnl.dataset.level = d.level;
+    root.dataset.level = d.level;
+    stTitle.textContent = d.title;
+    stCause.textContent = d.cause;
+    stSteps.replaceChildren(...d.steps.map((x) => {
+      const li = h(`<li class="${x.done ? 'done' : ''}"></li>`);
+      li.textContent = x.text;
+      return li;
+    }));
+    if (nextOn !== d.next) {
+      nextOn = d.next;
+      for (const [k, el] of Object.entries(pbEls)) el.classList.toggle('next', k === d.next);
+      clearFaults.classList.toggle('next', d.next === 'faults');
+      rt.querySelectorAll('button').forEach((b) => b.classList.toggle('next', d.next === 'chutes'));
+    }
+  }
   const valueOf = (s, k) => (k === 'T' ? s.T : k === 'C' ? s.C : s.M);
   function update(state) {
     last = state;
@@ -582,23 +640,10 @@ export function createConsole(app) {
     setText(scanN[1], (s.t / 1000).toFixed(2).replace('.', ','));
     for (const [k, el] of Object.entries(pbEls)) setCls(el, 'on', !!s.buttons[k]);
 
+    paintState(s);
+    for (const f of faultEls) setCls(f.el, 'sel', s.faults[f.key] === f.on);
     if (mode !== 'io') {
-      for (const r of rungs) {
-        const tr = s.trace[r.id] ?? {}; // the trace is nested: trace[rungId][nodeKey]
-        for (const w of r.wire) {
-          const v = w.src === true || !!tr[w.src];
-          if (w.v !== v) {
-            w.v = v;
-            w.el.classList.toggle('on', v);
-          }
-        }
-        for (const list of r.boxes) {
-          for (const d of list) {
-            if (d.get) setText(d.el, d.get(s));
-            else setCls(d.el, 'on', d.q(s));
-          }
-        }
-      }
+      if (!overview()) for (const r of rungs) paintRung(r, s.trace[r.id] ?? {}, s); // the trace is nested: trace[rungId][nodeKey]
     }
     if (mode === 'default' && subsystem === 'desviadores') {
       for (const {g, addr} of solEls) setCls(g, 'on', !!s.Q[addr]);
@@ -615,6 +660,12 @@ export function createConsole(app) {
         const arr = s.DB.DB_Seguimiento?.[f] ?? [];
         cells.forEach((c, i) => setCls(c, 'on', !!arr[i]));
       }
+      const db = s.DB.DB_Seguimiento;
+      regParts.forEach((e, i) => {
+        const kind = !db?.present[i] ? '' : db.metal[i] ? 'metal' : db.red[i] ? 'red' : 'black';
+        if (e.dataset.kind !== kind) e.dataset.kind = kind;
+      });
+      if (!subsystem) paintSpot(state.spot, s);
       for (const p of INPUTS) chipState(p.addr, !!s.I[p.addr], s.forces[p.addr] !== undefined);
       for (const p of OUTPUTS) chipState(p.addr, !!s.Q[p.addr], false);
       for (const n of T_NAMES) {
@@ -623,7 +674,7 @@ export function createConsole(app) {
         const row = rtRows[n];
         row.querySelector('s').style.width = `${(100 * t.et) / t.pt}%`;
         setCls(row, 'on', !!t.in);
-        setText(row.querySelector('b'), `${t.et}/${t.pt}`);
+        setText(row.querySelector('b'), `${t.et}/${t.pt} ms`);
       }
       C_NAMES.forEach((n) => {
         const c = s.C[n];
@@ -633,15 +684,9 @@ export function createConsole(app) {
         setCls(row, 'on', !!c.q);
         setText(row.querySelector('b'), `${c.cv}/${c.pv}`);
       });
-      const fl = [];
-      for (const k of ['S1', 'S2', 'S3']) if (s.faults[k]) fl.push(`${k} = ${s.faults[k] === 'stuck1' ? 1 : 0}`);
-      if (s.faults.d1Blocked) fl.push('Desviador 1 bloqueado');
-      if (s.faults.d2Blocked) fl.push('Desviador 2 bloqueado');
-      setText(faultLine, fl.length ? `Fallas: ${fl.join(', ')}` : 'Fallas: ninguna');
       const fo = Object.entries(s.forces).map(([a, v]) => `${a} = ${v ? 1 : 0}`);
-      setText(forceLine, fo.length ? `Forzados: ${fo.join(', ')}` : 'Forzados: ninguno');
+      setText(forceLine, fo.length ? `Entradas forzadas: ${fo.join(', ')}` : '');
       setCls(forceLine, 'warn', fo.length > 0);
-      setCls(faultLine, 'warn', fl.length > 0);
     } else if (mode === 'io') {
       for (const p of INPUTS) rowState(p.addr, !!s.I[p.addr], s.forces[p.addr] !== undefined);
       for (const p of OUTPUTS) rowState(p.addr, !!s.Q[p.addr], false);

@@ -77,7 +77,7 @@ export const G = deepFreeze({
   // translucent detection beams (S1/S2/S3/exit): radius where the beam meets the belt, the same across the belt for S1
   beam: { reach: 14 },
   // tracking-register markers above the belt: cone radius, height, gap between the cone tip and the part top
-  mark: { r: 7, h: 12, lift: 3 },
+  mark: { r: 10, h: 16, lift: 4 },
   exitSensor: { inset: 5, offZ: 14, upright: 30, r: 7, tipR: 7.4, tipLen: 6, axisY: 12, gap: 4 },
   tube: { r: 1.8, lifts: [44, 46, 52, 58, 64], portY: 8, startZ: 6, portAbove: 4.5 },
   panel: {
@@ -90,7 +90,7 @@ export const G = deepFreeze({
 
 // Callout labels with leader lines over the 3D view (layout px of the 1600 x 900 console grid).
 export const CALLOUT = deepFreeze({
-  region: { x0: 300, x1: 930, y0: 108, y1: 520 }, // where labels may sit: inside the free area, clear of the top chip and caption
+  region: { x0: 278, x1: 1262, y0: 108, y1: 606 }, // where labels may sit: inside the free area, clear of the top chip and caption
   charW: 8.6, padX: 16, h: 26, // label box estimate from its text length (14 px bold)
   dists: [44, 78, 120], // gaps between anchor and label tried in turn
   turns: [0, 0.7, -0.7, 1.4, -1.4, 2.1, -2.1, Math.PI], // direction turns (rad) tried at each gap, around the outward direction
