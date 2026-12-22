@@ -175,7 +175,7 @@ test('record is deterministic and JSON-safe; events apply before the scan at the
   assert.equal(JSON.stringify(a), JSON.stringify(b));
   assert.equal(a.length, 6 * 30 + 1);
   assert.deepEqual(Object.keys(a[0]).sort(),
-    ['C', 'DB', 'I', 'M', 'Q', 'T', 'beltPos', 'buttons', 'chutes', 'cyl', 'faults', 'forces', 'parts', 'scanPhase', 't', 'trace'].sort());
+    ['C', 'DB', 'I', 'M', 'Q', 'T', 'beltPos', 'buttons', 'chutes', 'cyl', 'faults', 'forces', 'parts', 'scanPhase', 'spot', 't', 'trace'].sort());
   assert.deepEqual(JSON.parse(JSON.stringify(a)), a);
   const fAt = (ms) => a.find((f) => f.t >= ms);
   assert.equal(fAt(60).I[A.START], false);
